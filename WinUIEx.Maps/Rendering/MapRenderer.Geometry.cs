@@ -22,19 +22,21 @@ internal sealed partial class MapRenderer
     private const double VectorGeometryCachePadding = 384;
     private const double VectorGeometryCachePanLimit = 320;
     private const double VectorBackgroundCachePadding = 640;
-    private DynamicGeometryStreamCursor _geometryStreamCursor = new(GeometryVertexCapacity);
-    private DynamicGeometryStreamCursor _patternStreamCursor = new(GeometryVertexCapacity);
+    private static readonly int GeometryStreamBytes = GeometryVertexCapacity * Marshal.SizeOf<GeometryVertex>();
+    // Both position-only and covered triangles occupy a multiple of 12 bytes.
+    private DynamicGeometryStreamCursor _geometryStreamCursor = new(GeometryStreamBytes, alignment: 12);
+    private DynamicGeometryStreamCursor _patternStreamCursor =
+        new(GeometryVertexCapacity * Marshal.SizeOf<TileVertex>(), alignment: 3 * Marshal.SizeOf<TileVertex>());
 
     private unsafe uint WriteGeometryVertices(
         IntPtr context,
         IntPtr resource,
         ref DynamicGeometryStreamCursor cursor,
         void* vertices,
-        int vertexCount,
-        int vertexStride)
+        int byteCount,
+        int capacity)
     {
-        DynamicGeometryStreamRange range = cursor.Reserve(vertexCount);
-        nuint byteCount = checked((nuint)vertexCount * (nuint)vertexStride);
+        DynamicGeometryStreamRange range = cursor.Reserve(byteCount);
         long start = _traceGeometryUploads ? Stopwatch.GetTimestamp() : 0;
         try
         {
@@ -42,9 +44,9 @@ internal sealed partial class MapRenderer
                 context,
                 resource,
                 vertices,
-                byteCount,
-                checked((nuint)GeometryVertexCapacity * (nuint)vertexStride),
-                checked((nuint)range.StartVertex * (nuint)vertexStride),
+                (nuint)byteCount,
+                (nuint)capacity,
+                (nuint)range.StartVertex,
                 range.Discard);
         }
         catch
@@ -69,7 +71,7 @@ internal sealed partial class MapRenderer
         double layerOpacity)
     {
         GetVisibleMapElements(
-            out MapIconSnapshot[] icons,
+            out ReadOnlySpan<MapIconSnapshot> icons,
             out MapGeometrySnapshot[] geometries);
         int iconIndex = FindFirstLayerIcon(icons, layerIndex);
         int geometryIndex = FindFirstLayerGeometry(geometries, layerIndex);
@@ -94,14 +96,12 @@ internal sealed partial class MapRenderer
                 : int.MaxValue;
             if (iconOrder < geometryOrder)
             {
-                long textureId = icons[iconIndex].TextureId;
                 int runStart = iconIndex;
                 do
                 {
                     iconIndex++;
                 }
                 while (IsLayerIcon(icons, iconIndex, layerIndex) &&
-                    icons[iconIndex].TextureId == textureId &&
                     icons[iconIndex].OrderIndex < geometryOrder);
                 iconResult += DrawMapIconRun(
                     context,
@@ -176,11 +176,6 @@ internal sealed partial class MapRenderer
             premultiplied,
             offsetX,
             offsetY);
-        SetVertexBuffer(
-            context,
-            _geometryVertexBufferPointer,
-            (uint)Marshal.SizeOf<GeometryVertex>());
-
         GeometryVertex[] vertices = ArrayPool<GeometryVertex>.Shared.Rent(
             Math.Min(points.Length, GeometryVertexCapacity));
         try
@@ -249,25 +244,33 @@ internal sealed partial class MapRenderer
             }
             for (int index = 0; index < count; index++)
             {
-                MapScreenPoint point = points[startIndex + index];
-                vertices[index] = new GeometryVertex(
-                    new Vector2((float)point.X, (float)point.Y), point.Coverage);
+                vertices[index] = new GeometryVertex(points[startIndex + index]);
             }
 
-            uint startVertex;
             fixed (GeometryVertex* vertexPointer = vertices)
             {
-                startVertex = WriteGeometryVertices(
-                    context,
-                    _geometryVertexBufferPointer,
-                    ref _geometryStreamCursor,
-                    vertexPointer,
-                    count,
-                    Marshal.SizeOf<GeometryVertex>());
+                StreamGeometryChunk(context, vertexPointer, count, sizeof(GeometryVertex));
             }
-            DrawVertices(context, (uint)count, startVertex);
             startIndex += count;
         }
+    }
+
+    private unsafe void StreamGeometryChunk(IntPtr context, void* vertices, int count, int stride)
+    {
+        uint offset = WriteGeometryVertices(context, _geometryVertexBufferPointer,
+            ref _geometryStreamCursor, vertices, count * stride, GeometryStreamBytes);
+        BindGeometryChunk(context, _geometryVertexBufferPointer, stride, offset);
+        DrawVertices(context, (uint)count);
+    }
+
+    private unsafe void BindGeometryChunk(IntPtr context, IntPtr buffer, int stride, uint offset)
+    {
+        // The shared quad starts with (0, 0). Repeat that zero for solid triangles
+        // instead of storing a pair of zero half-floats on every vertex.
+        if (stride == sizeof(Vector2))
+            SetVertexBuffers(context, buffer, (uint)stride, _vertexBufferPointer, 0, 0, offset);
+        else
+            SetVertexBuffers(context, buffer, (uint)stride, buffer, (uint)stride, offset + 8, offset);
     }
 
     private unsafe void DrawGeometryBuffer(
@@ -289,25 +292,18 @@ internal sealed partial class MapRenderer
             premultiplied,
             offsetX,
             offsetY);
-        SetVertexBuffer(
-            context,
-            _geometryVertexBufferPointer,
-            (uint)Marshal.SizeOf<GeometryVertex>());
-        GeometryVertex[] vertices = ArrayPool<GeometryVertex>.Shared.Rent(
-            GeometryVertexCapacity);
         try
         {
             foreach (GeometryBufferChunk chunk in buffer.Chunks)
             {
-                StreamGeometryTriangles(
-                    context,
-                    chunk.Buffer[..chunk.Count],
-                    vertices);
+                int count = chunk.Count - chunk.Count % 3;
+                if (count == 0)
+                    continue;
+                StreamGeometryChunk(context, chunk.Pointer, count, chunk.Stride);
             }
         }
         finally
         {
-            ArrayPool<GeometryVertex>.Shared.Return(vertices);
             GC.KeepAlive(buffer);
         }
     }
@@ -345,10 +341,7 @@ internal sealed partial class MapRenderer
             projectiveTransform);
         foreach (GpuGeometryChunk chunk in buffer.Chunks)
         {
-            SetVertexBuffer(
-                context,
-                chunk.BufferPointer,
-                (uint)Marshal.SizeOf<GeometryVertex>());
+            BindGeometryChunk(context, chunk.BufferPointer, chunk.Stride, 0);
             DrawVertices(context, (uint)chunk.VertexCount);
         }
     }
@@ -359,42 +352,24 @@ internal sealed partial class MapRenderer
         CancellationToken cancellationToken = default)
     {
         List<GpuGeometryChunk> chunks = [];
-        GeometryVertex[] vertices = ArrayPool<GeometryVertex>.Shared.Rent(
-            GeometryVertexCapacity);
         try
         {
             foreach (GeometryBufferChunk sourceChunk in source.Chunks)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                for (int index = 0; index < sourceChunk.Count; index++)
-                {
-                    MapScreenPoint point = sourceChunk.Buffer[index];
-                    vertices[index] = new GeometryVertex(
-                        new Vector2((float)point.X, (float)point.Y), point.Coverage);
-                }
-
                 D3D11_BUFFER_DESC description = new()
                 {
-                    ByteWidth = checked((uint)(
-                        sourceChunk.Count * Marshal.SizeOf<GeometryVertex>())),
+                    ByteWidth = checked((uint)(sourceChunk.Count * sourceChunk.Stride)),
                     Usage = D3D11_USAGE.D3D11_USAGE_IMMUTABLE,
                     BindFlags = D3D11_BIND_FLAG.D3D11_BIND_VERTEX_BUFFER,
                 };
-                fixed (GeometryVertex* vertexPointer = vertices)
-                {
-                    D3D11_SUBRESOURCE_DATA data = new()
-                    {
-                        pSysMem = vertexPointer,
-                    };
-                    IntPtr bufferPointer = CreateBuffer(
-                        devicePointer,
-                        &description,
-                        &data,
-                        "Failed to create a cached vector geometry buffer.");
-                    chunks.Add(new GpuGeometryChunk(
-                        bufferPointer,
-                        sourceChunk.Count));
-                }
+                D3D11_SUBRESOURCE_DATA data = new() { pSysMem = sourceChunk.Pointer };
+                IntPtr bufferPointer = CreateBuffer(
+                    devicePointer,
+                    &description,
+                    &data,
+                    "Failed to create a cached vector geometry buffer.");
+                chunks.Add(new GpuGeometryChunk(bufferPointer, sourceChunk.Count, sourceChunk.Stride));
             }
             return new GpuGeometryBuffer(chunks);
         }
@@ -408,7 +383,6 @@ internal sealed partial class MapRenderer
         }
         finally
         {
-            ArrayPool<GeometryVertex>.Shared.Return(vertices);
             GC.KeepAlive(source);
         }
     }
@@ -515,7 +489,7 @@ internal sealed partial class MapRenderer
         }
     }
 
-    private static int FindFirstLayerIcon(MapIconSnapshot[] icons, int layerIndex)
+    private static int FindFirstLayerIcon(ReadOnlySpan<MapIconSnapshot> icons, int layerIndex)
     {
         int index = 0;
         while (index < icons.Length && icons[index].LayerIndex < layerIndex)
@@ -538,7 +512,7 @@ internal sealed partial class MapRenderer
     }
 
     private static bool IsLayerIcon(
-        MapIconSnapshot[] icons,
+        ReadOnlySpan<MapIconSnapshot> icons,
         int index,
         int layerIndex) =>
         (uint)index < (uint)icons.Length && icons[index].LayerIndex == layerIndex;
@@ -551,7 +525,14 @@ internal sealed partial class MapRenderer
         geometries[index].LayerIndex == layerIndex;
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct GeometryVertex(Vector2 Position, Vector2 Coverage);
+    internal readonly record struct GeometryVertex(Vector2 Position, Half Distance, Half HasCoverage)
+    {
+        // Tessellation stays in double precision. Only finished vertices enter the D3D stream.
+        internal GeometryVertex(MapScreenPoint point)
+            : this(new((float)point.X, (float)point.Y), (Half)point.Coverage.X, (Half)point.Coverage.Y)
+        {
+        }
+    }
 
     internal sealed class NativeGeometryBuffer : IDisposable
     {
@@ -567,6 +548,7 @@ internal sealed partial class MapRenderer
         internal int Count { get; private set; }
 
         internal long ByteSize => _chunks.Sum(chunk => chunk.ByteSize);
+        internal long UploadBytes => _chunks.Sum(chunk => (long)chunk.Count * chunk.Stride);
 
         ~NativeGeometryBuffer() => Dispose();
 
@@ -574,7 +556,7 @@ internal sealed partial class MapRenderer
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             GeometryBufferChunk chunk = EnsureWritableChunk(1);
-            chunk.Buffer[chunk.Count++] = point;
+            chunk.Append(point);
             Count++;
             GC.KeepAlive(this);
         }
@@ -586,8 +568,7 @@ internal sealed partial class MapRenderer
             int offset = 0;
             foreach (GeometryBufferChunk chunk in _chunks)
             {
-                chunk.Buffer[..chunk.Count].CopyTo(
-                    result.AsSpan(offset, chunk.Count));
+                chunk.CopyTo(result.AsSpan(offset, chunk.Count));
                 offset += chunk.Count;
             }
             GC.KeepAlive(this);
@@ -668,25 +649,62 @@ internal sealed partial class MapRenderer
 
     internal sealed unsafe class GeometryBufferChunk : IDisposable
     {
-        private MapScreenPoint* _buffer;
+        private void* _buffer;
 
-        internal Span<MapScreenPoint> Buffer => new(_buffer, Capacity);
+        internal void* Pointer => _buffer;
+        internal int Stride { get; private set; } = sizeof(Vector2);
 
         internal int Capacity { get; private set; }
 
-        internal int Count { get; set; }
+        internal int Count { get; private set; }
 
-        internal long ByteSize => (long)Capacity * sizeof(MapScreenPoint);
+        internal long ByteSize => (long)Capacity * Stride;
 
-        internal void Grow(int capacity)
+        internal void Append(MapScreenPoint point)
         {
-            long bytes = checked((long)capacity * sizeof(MapScreenPoint));
+            if (Stride == sizeof(Vector2))
+            {
+                if (point.Coverage == Vector2.Zero)
+                {
+                    Span<Vector2> positions = new(_buffer, Capacity);
+                    positions[Count++] = new((float)point.X, (float)point.Y);
+                    return;
+                }
+                // A coverage fringe may follow a solid interior in the same chunk.
+                Resize(Capacity, sizeof(GeometryVertex));
+                for (int i = Count - 1; i >= 0; i--)
+                    ((GeometryVertex*)_buffer)[i] = new(((Vector2*)_buffer)[i], default, default);
+            }
+            Span<GeometryVertex> vertices = new(_buffer, Capacity);
+            vertices[Count++] = new GeometryVertex(point);
+        }
+
+        internal void CopyTo(Span<MapScreenPoint> points)
+        {
+            for (int i = 0; i < Count; i++)
+            {
+                var vertex = Stride == sizeof(Vector2)
+                    ? new GeometryVertex(((Vector2*)_buffer)[i], default, default)
+                    : ((GeometryVertex*)_buffer)[i];
+                points[i] = new MapScreenPoint(vertex.Position.X, vertex.Position.Y)
+                {
+                    Coverage = new((float)vertex.Distance, (float)vertex.HasCoverage),
+                };
+            }
+        }
+
+        internal void Grow(int capacity) => Resize(capacity, Stride);
+
+        private void Resize(int capacity, int stride)
+        {
+            long bytes = checked((long)capacity * stride);
             void* allocation = NativeMemory.Realloc(_buffer, checked((nuint)bytes));
             if (allocation is null)
                 throw new OutOfMemoryException();
             Interlocked.Add(ref NativeGeometryBuffer.AllocatedBytes, bytes);
             Interlocked.Add(ref NativeGeometryBuffer.ReleasedBytes, ByteSize);
-            _buffer = (MapScreenPoint*)allocation;
+            _buffer = allocation;
+            Stride = stride;
             Capacity = capacity;
         }
 
@@ -722,14 +740,15 @@ internal sealed partial class MapRenderer
 
     private sealed class GpuGeometryChunk(
         IntPtr bufferPointer,
-        int vertexCount) : IDisposable
+        int vertexCount,
+        int stride) : IDisposable
     {
         internal IntPtr BufferPointer { get; private set; } = bufferPointer;
 
         internal int VertexCount { get; } = vertexCount;
 
-        internal long ByteSize { get; } =
-            (long)vertexCount * Marshal.SizeOf<GeometryVertex>();
+        internal int Stride { get; } = stride;
+        internal long ByteSize { get; } = (long)vertexCount * stride;
 
         public void Dispose()
         {

@@ -94,6 +94,69 @@ internal static class MapCamera
 
         double normalizedHeading = NormalizeHeading(heading);
         double normalizedPitch = NormalizePitch(pitch);
+        TileBounds bounds = GetTileBounds(
+            centerX, centerY, tileCount, tileDisplaySize, viewportWidth, viewportHeight,
+            normalizedHeading, normalizedPitch, coverageMargin, includeElevatedGeometry);
+        double viewportLeft = centerX - (viewportWidth / 2);
+        double viewportTop = centerY - (viewportHeight / 2);
+        List<VisibleTile> visibleTiles = [];
+        for (int y = bounds.FirstY; y <= bounds.LastY; y++)
+        {
+            for (int worldX = bounds.FirstWorldX; worldX <= bounds.LastWorldX; worldX++)
+            {
+                int x = Mod(worldX, tileCount);
+                visibleTiles.Add(new VisibleTile(
+                    new TileId(tileZoom, x, y),
+                    worldX,
+                    (worldX * tileDisplaySize) - viewportLeft,
+                    (y * tileDisplaySize) - viewportTop,
+                    tileDisplaySize));
+            }
+        }
+
+        return new MapScene(
+            normalizedZoom,
+            tileZoom,
+            NormalizeLongitude(longitude),
+            normalizedLatitude,
+            viewportWidth,
+            viewportHeight,
+            normalizedHeading,
+            normalizedPitch,
+            visibleTiles);
+    }
+
+    internal readonly record struct TileBounds(int FirstWorldX, int LastWorldX, int FirstY, int LastY)
+    {
+        internal bool Contains(int worldX, int y) =>
+            y >= FirstY && y <= LastY && worldX >= FirstWorldX && worldX <= LastWorldX;
+
+        internal bool Contains(TileId tile) =>
+            tile.Y >= FirstY && tile.Y <= LastY &&
+            Mod(tile.X - FirstWorldX, 1 << tile.Zoom) <= LastWorldX - FirstWorldX;
+    }
+
+    // Test resident keys without enumerating the (potentially much finer) source grid.
+    internal static TileBounds GetTileBounds(
+        MapScene scene, int tileZoom, double coverageMargin, bool includeElevatedGeometry = false)
+    {
+        int tileCount = 1 << tileZoom;
+        double tileSize = TileSize * Math.Pow(2, scene.Zoom - tileZoom);
+        double worldSize = tileCount * tileSize;
+        return GetTileBounds(
+            LongitudeToWorldX(scene.Longitude) * worldSize,
+            GetEffectiveCameraY(LatitudeToWorldY(scene.Latitude) * worldSize, worldSize),
+            tileCount, tileSize, scene.ViewportWidth, scene.ViewportHeight,
+            scene.Heading, scene.Pitch, coverageMargin, includeElevatedGeometry);
+    }
+
+    private static TileBounds GetTileBounds(
+        double centerX, double centerY, int tileCount, double tileDisplaySize,
+        double viewportWidth, double viewportHeight, double normalizedHeading, double normalizedPitch,
+        double coverageMargin, bool includeElevatedGeometry)
+    {
+        if (!(viewportWidth > 0 && viewportHeight > 0))
+            return new(0, -1, 0, -1);
         GetMapPlaneViewportBounds(
             viewportWidth,
             viewportHeight,
@@ -120,8 +183,6 @@ internal static class MapCamera
         double coverageTop = centerY + minimumY;
         double coverageWidth = maximumX - minimumX;
         double coverageHeight = maximumY - minimumY;
-        double viewportLeft = centerX - (viewportWidth / 2);
-        double viewportTop = centerY - (viewportHeight / 2);
         int firstWorldX = (int)Math.Floor(coverageLeft / tileDisplaySize);
         int lastWorldX = (int)Math.Floor(
             (coverageLeft + Math.Max(0, coverageWidth) - 1e-7) / tileDisplaySize);
@@ -132,34 +193,7 @@ internal static class MapCamera
                 (coverageTop + Math.Max(0, coverageHeight) - 1e-7) /
                 tileDisplaySize));
 
-        List<VisibleTile> visibleTiles = [];
-        if (viewportWidth > 0 && viewportHeight > 0 && firstY <= lastY)
-        {
-            for (int y = firstY; y <= lastY; y++)
-            {
-                for (int worldX = firstWorldX; worldX <= lastWorldX; worldX++)
-                {
-                    int x = Mod(worldX, tileCount);
-                    visibleTiles.Add(new VisibleTile(
-                        new TileId(tileZoom, x, y),
-                        worldX,
-                        (worldX * tileDisplaySize) - viewportLeft,
-                        (y * tileDisplaySize) - viewportTop,
-                        tileDisplaySize));
-                }
-            }
-        }
-
-        return new MapScene(
-            normalizedZoom,
-            tileZoom,
-            NormalizeLongitude(longitude),
-            normalizedLatitude,
-            viewportWidth,
-            viewportHeight,
-            normalizedHeading,
-            normalizedPitch,
-            visibleTiles);
+        return new(firstWorldX, lastWorldX, firstY, lastY);
     }
 
     /// <summary>

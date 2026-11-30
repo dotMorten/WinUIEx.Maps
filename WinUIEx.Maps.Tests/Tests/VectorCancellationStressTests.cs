@@ -80,6 +80,45 @@ public sealed class VectorCancellationStressTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void SuspendingDropsInFlightAndCompletedPreparationWithoutLosingTheScene(bool completed)
+    {
+        var (features, style, _) = CreateData();
+        using MapRenderer renderer = CreateRenderer();
+        long version = 0;
+        MapScene scene = ResetScene(renderer, 14, features, style, ref version);
+        var original = renderer.CaptureOffscreenFrameForBenchmark();
+        using ManualResetEventSlim started = new();
+        using ManualResetEventSlim release = new(completed);
+        renderer.VectorGeometryPreparationStartingForTest = () =>
+        {
+            started.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("The suspension test did not release preparation.");
+        };
+        try
+        {
+            InvalidateScene(renderer, scene, ++version);
+            renderer.RenderOffscreenFrameForBenchmark();
+            Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(5)));
+            if (completed)
+                Assert.IsTrue(SpinWait.SpinUntil(() => renderer.CompletedVectorGeometryPreparations == 1,
+                    TimeSpan.FromSeconds(5)));
+            renderer.Suspend();
+        }
+        finally
+        {
+            release.Set();
+            Assert.IsTrue(SpinWait.SpinUntil(() => renderer.ActiveVectorGeometryPreparations == 0,
+                TimeSpan.FromSeconds(5)));
+            renderer.VectorGeometryPreparationStartingForTest = null;
+        }
+        Assert.AreEqual(0, renderer.CompletedVectorGeometryPreparations);
+        AssertPixelsEqual(original, renderer.CaptureOffscreenFrameForBenchmark());
+    }
+
+    [TestMethod]
     public void CompletedButUncommittedGeometryIsReleasedBeforeCrossTierReplacement()
     {
         var (features, oldStyle, latestStyle) = CreateData();

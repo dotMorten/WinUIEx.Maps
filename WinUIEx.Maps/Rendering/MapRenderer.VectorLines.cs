@@ -61,6 +61,13 @@ internal sealed partial class MapRenderer
             bool versionsMatch = cached.MatchesVersions(
                 state,
                 _vectorTileVersion);
+            // Recenter both geometry caches while the old frame still has room
+            // to pan. A source tile can be wider than the entire reuse margin.
+            if (versionsMatch && CanPrepareFlatPan(state) &&
+                Math.Max(Math.Abs(offsetX), Math.Abs(offsetY)) >= VectorGeometryCachePanLimit / 2)
+            {
+                DeferVectorGeometryRebuild(layer, state, fallbackMask);
+            }
             bool deferredRebuild = !versionsMatch &&
                 DeferVectorGeometryRebuild(layer, state, fallbackMask);
             if (versionsMatch || deferredRebuild)
@@ -174,19 +181,6 @@ internal sealed partial class MapRenderer
             }
 
             batchOrder.Sort(CompareVectorLineBatches);
-            foreach (VectorLineBatchKey key in batchOrder)
-            {
-                if (!IsVectorOrderVisible(key.StyleLayerOrder))
-                    continue;
-                NativeGeometryBuffer buffer = batches[key];
-                DrawGeometryBuffer(
-                    context,
-                    buffer,
-                    key.Color,
-                    premultiplied: true);
-                result.DrawCallCount += buffer.Chunks.Count;
-            }
-            TraceVectorLineResult(layer, result);
             int vertexCount = batches.Values.Sum(buffer => buffer.Count);
             long retainedByteSize = 0;
             bool shouldRetain = !activeFade &&
@@ -202,6 +196,9 @@ internal sealed partial class MapRenderer
                         batches);
                 retainedByteSize =
                     cachedBatches.Sum(batch => batch.Buffer.ByteSize);
+                foreach (var batch in cachedBatches)
+                    if (IsVectorOrderVisible(batch.Key.StyleLayerOrder))
+                        result.DrawCallCount += batch.Buffer.Chunks.Count;
                 _vectorLineFrameCache = new VectorLineFrameCache(
                     layer,
                     state,
@@ -219,7 +216,24 @@ internal sealed partial class MapRenderer
                     result,
                     vertexCount,
                     retainedByteSize);
+                // Draw the immutable buffers on the first frame too, instead of first
+                // streaming the same vertices through the dynamic discard buffer.
+                foreach (var batch in cachedBatches)
+                    if (IsVectorOrderVisible(batch.Key.StyleLayerOrder))
+                        DrawGpuGeometryBuffer(context, batch.Buffer, batch.Key.Color, premultiplied: true);
             }
+            else
+            {
+                foreach (VectorLineBatchKey key in batchOrder)
+                {
+                    if (!IsVectorOrderVisible(key.StyleLayerOrder))
+                        continue;
+                    NativeGeometryBuffer buffer = batches[key];
+                    DrawGeometryBuffer(context, buffer, key.Color, premultiplied: true);
+                    result.DrawCallCount += buffer.Chunks.Count;
+                }
+            }
+            TraceVectorLineResult(layer, result);
             MapControlEventSource.Log.VectorGeometryFrameCacheSummary(
                 layer.Style,
                 (int)VectorGeometryKind.Line,
@@ -289,7 +303,7 @@ internal sealed partial class MapRenderer
                 try
                 {
                     CollectVectorLineTile(layer with { Opacity = 1, FadeDuration = TimeSpan.Zero },
-                        visibleTile, tile, native, order, ref tileResult, 1);
+                        visibleTile, tile, native, order, ref tileResult, 1, pending: true);
                     pending = new(tile, _displayLongitude, _displayLatitude, native, order, tileResult);
                     cache.Admit(instance, pending, maximumBytes, DevicePointer);
                     if (!pending.Retained)
@@ -383,6 +397,7 @@ internal sealed partial class MapRenderer
                         devicePointer,
                         batches[key],
                         cancellationToken)));
+                batches[key].Dispose();
             }
             return [.. cached];
         }
@@ -644,7 +659,8 @@ internal sealed partial class MapRenderer
         List<VectorLineBatchKey> batchOrder,
         ref VectorLineRenderResult result,
         double opacityMultiplier,
-        double? styleZoom = null)
+        double? styleZoom = null,
+        bool pending = false)
     {
         tile.MarkUsed();
         VectorLineResolution resolution = tile.GetLines(
@@ -656,13 +672,16 @@ internal sealed partial class MapRenderer
             layer.FadeDuration,
             layer.Opacity);
         double opacity = tileOpacity * opacityMultiplier;
+        // Animated views stream this geometry once. Only reusable frames need a pan margin.
+        bool transient = !pending && (_zoomAnimation.IsActive || _headingAnimation.IsActive ||
+            _pitchAnimation.IsActive || tileOpacity < layer.Opacity);
         foreach (VectorTileStyledLine line in resolution.Lines)
         {
             VectorLineStyle rasterStyle =
                 PrepareVectorLineForRasterization(line.Style);
             int triangleCount = AppendVectorTileLineTriangles(
                 line, rasterStyle, visibleTile, _viewportWidth, _viewportHeight,
-                _displayHeading, _displayPitch, opacity, batches, batchOrder);
+                _displayHeading, _displayPitch, opacity, batches, batchOrder, transient);
             if (triangleCount == 0)
             {
                 continue;
@@ -683,8 +702,13 @@ internal sealed partial class MapRenderer
         VectorTileStyledLine line, VectorLineStyle style, VisibleTile tile,
         double width, double height, double heading, double pitch, double opacity,
         Dictionary<VectorLineBatchKey, NativeGeometryBuffer> batches,
-        List<VectorLineBatchKey> batchOrder)
+        List<VectorLineBatchKey> batchOrder, bool transient = false)
     {
+        // Preserve tips of miters whose centers are outside the viewport.
+        double padding = transient
+            ? Math.Min(VectorGeometryCachePadding,
+                2 + (style.Width / 2 + style.Blur) * Math.Max(1, style.MiterLimit))
+            : VectorGeometryCachePadding;
         MapScreenPoint[] projected = MapScreenPointPool.Rent(
             line.ProjectedPointCount + (line.IsClosed ? 1 : 0));
         try
@@ -695,7 +719,7 @@ internal sealed partial class MapRenderer
                     projected.AsSpan(0, line.Points.Length));
                 return AppendStyledVectorLineTriangles(projected.AsSpan(0, line.Points.Length),
                     style, line.StyleLayerOrder, opacity, width, height,
-                    VectorGeometryCachePadding, batches, batchOrder);
+                    padding, batches, batchOrder);
             }
 
             int triangles = 0, count = 0;
@@ -741,7 +765,7 @@ internal sealed partial class MapRenderer
                 if (count >= 2)
                     triangles += AppendStyledVectorLineTriangles(projected.AsSpan(0, count),
                         style, line.StyleLayerOrder, opacity, width, height,
-                        VectorGeometryCachePadding, batches, batchOrder);
+                        padding, batches, batchOrder);
                 count = 0;
             }
         }
@@ -1899,6 +1923,7 @@ internal sealed partial class MapRenderer
         long byteSize) : IDisposable
     {
         private long Generation { get; } = state.Generation;
+        private int TileZoom { get; } = state.Scene!.TileZoom;
 
         private long SceneVersion { get; } = state.SceneVersion;
 
@@ -1935,6 +1960,7 @@ internal sealed partial class MapRenderer
             layer.Style == currentLayer.Style &&
             layer.Opacity == currentLayer.Opacity &&
             Generation == currentState.Generation &&
+            TileZoom == currentState.Scene?.TileZoom &&
             fallbackMask == currentFallbackMask &&
             zoom == currentZoom &&
             heading == currentHeading &&

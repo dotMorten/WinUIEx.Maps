@@ -206,6 +206,15 @@ internal sealed partial class MapRenderer
         }
     }
 
+    private void RetireCoveredVectorFallbacks(LayerRenderSnapshot layer, RasterLayerState state)
+    {
+        if (state.FallbackTileZooms.Count != 0 && state.Scene is { } source &&
+            CanEnumerateRasterScene(_displayZoom, source.TileZoom) &&
+            HasCompleteVectorCoverage(layer.RuntimeId, CreateCurrentRasterScene(source.TileZoom),
+                state.IncludesTile, layer.FadeDuration))
+            state.FallbackTileZooms.Clear();
+    }
+
     /// <summary>
     /// Draws cached fallback levels followed by the current vector-symbol scene.
     /// </summary>
@@ -221,23 +230,15 @@ internal sealed partial class MapRenderer
             return false;
         }
 
+        // Hybrid sources must give the raster pass first use of shared fallback levels.
+        if (layer.Kind == LayerRenderKind.HybridTiles)
+            RetireCoveredVectorFallbacks(layer, state);
         bool canEnumerateActiveScene = CanEnumerateRasterScene(
             _displayZoom,
             state.Scene.TileZoom);
         MapScene? activeScene = canEnumerateActiveScene && state.FallbackTileZooms.Count != 0
             ? CreateCurrentRasterScene(state.Scene.TileZoom)
             : null;
-        // Scene publication can restore cached fallback levels even when the active
-        // coverage is already opaque. Retire them before collecting or caching symbols.
-        if (activeScene is not null &&
-            HasCompleteVectorCoverage(
-                layer.RuntimeId,
-                activeScene,
-                state.IncludesTile,
-                layer.FadeDuration))
-        {
-            state.FallbackTileZooms.Clear();
-        }
 
         VectorRenderResult renderResult = default;
         VectorSymbolRenderCacheKey cacheKey = new(
@@ -337,13 +338,34 @@ internal sealed partial class MapRenderer
                     workspace.AcceptedCollisionGroups.Contains(
                         placement.CollisionGroup))
                 {
-                    workspace.DrawablePlacements.Add(placement with
+                    double opacity = placement.Opacity * drawTile.Opacity;
+                    if (placement.Run.Glyphs is not { } glyphs)
                     {
-                        Opacity = placement.Opacity * drawTile.Opacity,
-                    });
+                        workspace.DrawablePlacements.Add(placement with { Opacity = opacity });
+                        continue;
+                    }
+                    renderResult.ExpandedPointGlyphs += glyphs.Length;
+                    foreach (var glyph in glyphs)
+                    {
+                        var bounds = placement.Run.Project(glyph);
+                        workspace.DrawablePlacements.Add(placement with
+                        {
+                            TextureId = glyph.TextureId,
+                            Width = bounds.Width,
+                            Height = bounds.Height,
+                            Left = bounds.Left,
+                            Top = bounds.Top,
+                            Opacity = opacity,
+                            Run = default,
+                        });
+                    }
                 }
             }
         }
+        // A prepared frame owns only draw instances, not the tile's glyph runs.
+        workspace.Placements.Clear();
+        MapControlEventSource.Log.VectorPointGlyphExpansion(
+            renderResult.PointRunCount, renderResult.PointRunGlyphs, renderResult.ExpandedPointGlyphs);
         PreparedVectorSymbolBatch[] batches = PrepareVectorBatches(
             workspace.DrawablePlacements,
             ref renderResult);
@@ -467,10 +489,11 @@ internal sealed partial class MapRenderer
             resolution.UnavailableGlyphCount;
         foreach (VectorTileSymbol symbol in symbols)
         {
+            int components = symbol.ComponentCount;
             renderResult.CandidateCount +=
                 symbol.Kind == VectorSymbolKind.Icon ? 1 : 0;
             renderResult.LineSymbolCandidateCount +=
-                symbol.LinePoints is not null ? 1 : 0;
+                symbol.LinePoints is not null ? components : 0;
             renderResult.PatternLineCandidateCount +=
                 symbol.ContinuousLinePlacement ? 1 : 0;
             renderResult.RotatedIconCount +=
@@ -483,11 +506,11 @@ internal sealed partial class MapRenderer
                 symbol.Kind == VectorSymbolKind.Icon &&
                 symbol.TextFit != VectorIconTextFit.None ? 1 : 0;
             renderResult.SortedSymbolCount +=
-                Math.Abs(symbol.SortKey) > 1e-7 ? 1 : 0;
+                Math.Abs(symbol.SortKey) > 1e-7 ? components : 0;
             renderResult.CollisionOverrideSymbolCount +=
                 symbol.AllowOverlap ||
                 symbol.IgnorePlacement ||
-                symbol.Optional ? 1 : 0;
+                symbol.Optional ? components : 0;
         }
         double opacity = ComputeLayerTileOpacity(
             Stopwatch.GetElapsedTime(tile.ReadyTimestamp),
@@ -504,18 +527,18 @@ internal sealed partial class MapRenderer
             workspace.Placements,
             workspace.Projection);
         int placementCount = workspace.Placements.Count - placementStart;
-        renderResult.LineSymbolProjectedCount +=
-            CountPlacements(
-                CollectionsMarshal.AsSpan(workspace.Placements).Slice(
-                    placementStart,
-                    placementCount),
-                static placement => placement.IsLinePlacement);
-        renderResult.PatternInstanceCount +=
-            CountPlacements(
-                CollectionsMarshal.AsSpan(workspace.Placements).Slice(
-                    placementStart,
-                    placementCount),
-                static placement => placement.IsContinuousLinePlacement);
+        foreach (ref readonly var placement in CollectionsMarshal.AsSpan(workspace.Placements)[placementStart..])
+        {
+            if (placement.IsLinePlacement)
+                renderResult.LineSymbolProjectedCount++;
+            if (placement.IsContinuousLinePlacement)
+                renderResult.PatternInstanceCount++;
+            if (placement.Run.Glyphs is { } glyphs)
+            {
+                renderResult.PointRunCount++;
+                renderResult.PointRunGlyphs += glyphs.Length;
+            }
+        }
         if (placementCount == 0)
         {
             return opacity < layer.Opacity;
@@ -966,16 +989,13 @@ internal sealed partial class MapRenderer
                     projectedX = symbol.X;
                     projectedY = symbol.Y;
                 }
-                int pointCount = projected.Count;
-                AddProjectedPointSymbolAtAnchor(
+                if (AddProjectedPointSymbolAtAnchor(
                     symbol,
                     viewportWidth,
                     viewportHeight,
                     anchorX,
                     anchorY,
-                    projected);
-                if (projected.Count > pointCount &&
-                    IntersectsVectorSymbolCollisionArea(projected[^1], viewportWidth, viewportHeight))
+                    projected))
                 {
                     visiblePointGroups.Add((groupId, symbol.StyleLayerOrder));
                 }
@@ -1035,23 +1055,30 @@ internal sealed partial class MapRenderer
         pendingGlyphCount = 0;
         foreach (VectorSymbolPlacement placement in placements)
         {
-            if (placement.CollisionGroup < 0 ||
-                placement.Optional ||
-                isTextureAvailable(placement.TextureId))
-            {
+            if (placement.CollisionGroup < 0 || placement.Optional)
                 continue;
+            if (placement.Run.Glyphs is { } glyphs)
+            {
+                foreach (var glyph in glyphs)
+                {
+                    if (!isTextureAvailable(glyph.TextureId))
+                    {
+                        incompleteGroups.Add(placement.CollisionGroup);
+                        break;
+                    }
+                }
             }
-
-            incompleteGroups.Add(placement.CollisionGroup);
+            else if (!isTextureAvailable(placement.TextureId))
+                incompleteGroups.Add(placement.CollisionGroup);
         }
         if (incompleteGroups.Count == 0)
         {
             return;
         }
 
-        pendingGlyphCount = placements.Count(placement =>
-            placement.Kind == VectorSymbolKind.Text &&
-            incompleteGroups.Contains(placement.CollisionGroup));
+        foreach (var placement in placements)
+            if (incompleteGroups.Contains(placement.CollisionGroup))
+                pendingGlyphCount += placement.GlyphCount;
     }
 
     private bool ApplyLabelTextureFade(
@@ -1065,27 +1092,28 @@ internal sealed partial class MapRenderer
             return false;
         }
 
-        Dictionary<long, long> readyTimestamps = [];
+        var readyTimestamps = _vectorSymbolWorkspace.ReadyTimestamps;
+        readyTimestamps.Clear();
         foreach (VectorSymbolPlacement placement in placements)
         {
-            if (placement.Kind != VectorSymbolKind.Text ||
-                placement.CollisionGroup < 0 ||
-                !_iconTextures.TryGetValue(
-                    placement.TextureId,
-                    out TileTexture? texture))
-            {
+            if (placement.Kind != VectorSymbolKind.Text || placement.CollisionGroup < 0)
                 continue;
+            long ready = readyTimestamps.GetValueOrDefault(placement.CollisionGroup);
+            if (placement.Run.Glyphs is { } glyphs)
+            {
+                foreach (var glyph in glyphs)
+                    if (_iconTextures.TryGetValue(glyph.TextureId, out var texture))
+                        ready = Math.Max(ready, texture.ReadyTimestamp);
             }
-
-            readyTimestamps[placement.CollisionGroup] =
-                Math.Max(
-                    readyTimestamps.GetValueOrDefault(
-                        placement.CollisionGroup),
-                    texture.ReadyTimestamp);
+            else if (_iconTextures.TryGetValue(placement.TextureId, out var texture))
+                ready = Math.Max(ready, texture.ReadyTimestamp);
+            if (ready != 0)
+                readyTimestamps[placement.CollisionGroup] = ready;
         }
 
         bool activeFade = false;
-        HashSet<long> fadingGroups = [];
+        var fadingGroups = _vectorSymbolWorkspace.FadingGroups;
+        fadingGroups.Clear();
         for (int index = 0; index < placements.Length; index++)
         {
             VectorSymbolPlacement placement = placements[index];
@@ -1106,10 +1134,7 @@ internal sealed partial class MapRenderer
             {
                 activeFade = true;
                 fadingGroups.Add(placement.CollisionGroup);
-                if (placement.Kind == VectorSymbolKind.Text)
-                {
-                    fadingGlyphCount++;
-                }
+                fadingGlyphCount += placement.GlyphCount;
             }
             placements[index] = placement with
             {
@@ -1144,7 +1169,7 @@ internal sealed partial class MapRenderer
         y += viewportHeight / 2;
     }
 
-    private static void AddProjectedPointSymbolAtAnchor(
+    private static bool AddProjectedPointSymbolAtAnchor(
         VectorTileSymbol symbol,
         double viewportWidth,
         double viewportHeight,
@@ -1152,35 +1177,50 @@ internal sealed partial class MapRenderer
         double y,
         List<VectorSymbolPlacement> projected)
     {
-            double left = x - (symbol.Width / 2) + symbol.OffsetX;
-            double top = y - (symbol.Height / 2) + symbol.OffsetY;
-            VectorSymbolPlacement placement = new(
-                symbol.StyleLayerOrder,
-                symbol.TextureId,
-                left,
-                top,
-                symbol.Width,
-                symbol.Height,
-                symbol.Kind,
-                symbol.Paint,
-                symbol.LabelId,
-                Rotation: symbol.Rotation,
-                Opacity: symbol.Opacity,
-                IconPaint: symbol.IconPaint,
-                SymbolGroupId: symbol.SymbolGroupId,
-                SortKey: symbol.SortKey,
-                AllowOverlap: symbol.AllowOverlap,
-                IgnorePlacement: symbol.IgnorePlacement,
-                Optional: symbol.Optional,
-                CollisionPadding: symbol.CollisionPadding,
-                AvoidEdges: symbol.AvoidEdges);
-            if (symbol.SymbolGroupId < 0 && symbol.LabelId < 0 &&
-                !IntersectsVectorSymbolCollisionArea(placement, viewportWidth, viewportHeight))
+        double left = x - (symbol.Width / 2) + symbol.OffsetX;
+        double top = y - (symbol.Height / 2) + symbol.OffsetY;
+        VectorSymbolPlacement placement = new(
+            symbol.StyleLayerOrder,
+            symbol.TextureId,
+            left,
+            top,
+            symbol.Width,
+            symbol.Height,
+            symbol.Kind,
+            symbol.Paint,
+            symbol.LabelId,
+            Rotation: symbol.Rotation,
+            Opacity: symbol.Opacity,
+            IconPaint: symbol.IconPaint,
+            SymbolGroupId: symbol.SymbolGroupId,
+            SortKey: symbol.SortKey,
+            AllowOverlap: symbol.AllowOverlap,
+            IgnorePlacement: symbol.IgnorePlacement,
+            Optional: symbol.Optional,
+            CollisionPadding: symbol.CollisionPadding,
+            AvoidEdges: symbol.AvoidEdges,
+            Run: symbol.Glyphs is null ? default : new(symbol.Glyphs, symbol.GlyphScale, x, y));
+        bool visible = IntersectsVectorSymbolCollisionArea(placement, viewportWidth, viewportHeight);
+        if (visible && symbol.Glyphs is { } glyphs)
+        {
+            // A multiline label can straddle a viewport corner without any ink inside.
+            visible = false;
+            foreach (var glyph in glyphs)
             {
-                return;
+                var bounds = placement.Run.Project(glyph);
+                if (bounds.Left + bounds.Width > -MapCamera.LabelCollisionMargin &&
+                    bounds.Top + bounds.Height > -MapCamera.LabelCollisionMargin &&
+                    bounds.Left < viewportWidth + MapCamera.LabelCollisionMargin &&
+                    bounds.Top < viewportHeight + MapCamera.LabelCollisionMargin)
+                {
+                    visible = true;
+                    break;
+                }
             }
-            // Tile edges are not clip boundaries: collision handling spans visible tiles.
+        }
+        if (visible || symbol.SymbolGroupId >= 0 || symbol.LabelId >= 0)
             projected.Add(placement);
+        return visible;
     }
 
     private static bool IntersectsVectorSymbolCollisionArea(
@@ -1371,9 +1411,16 @@ internal sealed partial class MapRenderer
             double maximumRelativeRotation = double.NegativeInfinity;
             bool valid = true;
             bool intersectsViewport = false;
-            foreach (int symbolIndex in group)
+            int groupIndex = 0, component = 0;
+            while (groupIndex < group.Length)
             {
-                VectorTileSymbol symbol = symbols[symbolIndex];
+                var run = symbols[group[groupIndex]];
+                VectorTileSymbol symbol = run.GetComponent(component++);
+                if (component == run.ComponentCount)
+                {
+                    groupIndex++;
+                    component = 0;
+                }
                 MapScreenPoint position;
                 MapScreenPoint tangent;
                 if (symbol.ViewportAligned)
@@ -1722,10 +1769,7 @@ internal sealed partial class MapRenderer
                 placement.CollisionPadding);
             candidate.AllowOverlap &= placement.AllowOverlap;
             candidate.IgnorePlacement &= placement.IgnorePlacement;
-            if (placement.Kind == VectorSymbolKind.Text)
-            {
-                candidate.GlyphCount++;
-            }
+            candidate.GlyphCount += placement.GlyphCount;
             candidates[candidateIndex] = candidate;
         }
 
@@ -2082,7 +2126,7 @@ internal sealed partial class MapRenderer
         }
     }
 
-    private void TrimVectorTileCache()
+    private void TrimVectorTileCache(MapScene displayScene)
     {
         long cacheBytes = _vectorTiles.Values.Sum(tile => tile.ByteSize);
         if (cacheBytes <= MaximumVectorCacheBytes)
@@ -2091,6 +2135,8 @@ internal sealed partial class MapRenderer
         }
 
         HashSet<RasterTileKey> protectedKeys = [];
+        Span<MapCamera.TileBounds> fallbackBounds = stackalloc MapCamera.TileBounds[MapCamera.MaximumTileZoom + 1];
+        int distantSources = 0;
         foreach ((long sourceId, RasterLayerState state) in _rasterLayers)
         {
             if (state.RenderKind is not
@@ -2099,32 +2145,30 @@ internal sealed partial class MapRenderer
             {
                 continue;
             }
-            protectedKeys.UnionWith(
-                MapCamera.CreateLabelCollisionScene(state.Scene).RequiredTiles
-                    .Where(state.IncludesTile)
-                    .Select(id => new RasterTileKey(sourceId, id)));
-            MapScene scene = CreateCurrentRasterScene(state.Scene.TileZoom);
-            if (state.VectorStyleAssets?.HasExtrusions == true)
-                protectedKeys.UnionWith(CreateExtrusionScene(scene).RequiredTiles
-                    .Where(state.IncludesTile).Select(id => new RasterTileKey(sourceId, id)));
-            protectedKeys.UnionWith(
-                MapCamera.CreateLabelCollisionScene(scene).RequiredTiles
-                    .Where(state.IncludesTile)
-                    .Select(id => new RasterTileKey(sourceId, id)));
-            protectedKeys.UnionWith(_vectorTiles.Keys.Where(key =>
-                key.SourceId == sourceId &&
-                state.FallbackTileZooms.Contains(key.Id.Zoom) &&
-                GetVisibleCachedTileInstances(
-                    key.Id,
-                    _displayLongitude,
-                    _displayLatitude,
-                    _displayZoom,
-                    _viewportWidth,
-                    _viewportHeight,
-                    _displayHeading,
-                    _displayPitch,
-                    MapCamera.LabelCollisionMargin).Count != 0));
+            int zoom = state.Scene.TileZoom;
+            if (!CanEnumerateRasterScene(displayScene.Zoom, zoom))
+                distantSources++;
+            var target = MapCamera.GetTileBounds(state.Scene, zoom, MapCamera.LabelCollisionMargin);
+            var current = MapCamera.GetTileBounds(displayScene, zoom, MapCamera.LabelCollisionMargin,
+                state.VectorStyleAssets?.HasExtrusions == true);
+            foreach (int level in state.FallbackTileZooms)
+                fallbackBounds[level] = MapCamera.GetTileBounds(displayScene, level, MapCamera.LabelCollisionMargin);
+
+            foreach (var key in _vectorTiles.Keys)
+            {
+                if (key.SourceId != sourceId)
+                    continue;
+                TileId id = key.Id;
+                if (id.Zoom == zoom
+                    ? (target.Contains(id) || current.Contains(id)) && state.IncludesTile(id)
+                    : state.FallbackTileZooms.Contains(id.Zoom) && fallbackBounds[id.Zoom].Contains(id))
+                    protectedKeys.Add(key);
+            }
         }
+
+        MapControlEventSource.Log.VectorCacheProtection(_vectorTiles.Count, protectedKeys.Count, distantSources);
+        if (protectedKeys.Count == _vectorTiles.Count)
+            return;
 
         bool removed = false;
         foreach ((RasterTileKey key, VectorTileCacheEntry tile) in _vectorTiles
@@ -2159,6 +2203,10 @@ internal sealed partial class MapRenderer
         VectorStyleAssets styleAssets,
         int style)
     {
+        // Mesh identity must survive a worker handoff without rooting evicted tile data.
+        private object? _extrusionIdentity;
+        internal object ExtrusionIdentity => _extrusionIdentity ??= new();
+
         internal VectorExtrusionResolution ResolveExtrusions(double zoom) =>
             styleAssets.ResolveExtrusions(features, zoom);
 
@@ -2232,7 +2280,9 @@ internal sealed partial class MapRenderer
                     zoom,
                     textScaleFactor,
                     styleAssets.HasTextLayers ? _textResolutionCache ??= new() : null);
-                _symbolBytes = _resolved.Symbols.Length == 0 ? 0 : 24 + SymbolPayloadBytes;
+                // Text layouts are shared with and charged to the per-layer cache.
+                _symbolBytes = _resolved.Symbols.Length == 0 ? 0 :
+                    24 + SymbolPayloadBytes + (long)_resolved.IconCount * VectorSymbolLayout.EstimatedBytes;
                 _symbolProjection = null;
                 _resolvedZoom = zoom;
                 _resolvedTextScaleFactor = textScaleFactor;
@@ -2250,7 +2300,8 @@ internal sealed partial class MapRenderer
             if (_resolvedLineZoom != zoom &&
                 !styleAssets.CanReuseLines(_resolvedLineZoom, zoom))
             {
-                _resolvedLines = styleAssets.ResolveLines(features, zoom, _geometryMembership);
+                _resolvedLines = styleAssets.ResolveLines(
+                    features, zoom, _geometryMembership, _resolvedLines.Lines.Length);
                 _lineBytes = EstimateLineBytes(_resolvedLines);
                 _resolvedLineZoom = zoom;
             }
@@ -2333,8 +2384,13 @@ internal sealed partial class MapRenderer
             long bytes = resolution.Lines.Length == 0 ? 0 :
                 24 + (long)resolution.Lines.Length * Unsafe.SizeOf<VectorTileStyledLine>();
             VectorRetainedSize? arrays = null;
+            VectorLinePaint? previous = null;
             foreach (var line in resolution.Lines)
             {
+                if (ReferenceEquals(previous, line.Paint))
+                    continue;
+                previous = line.Paint;
+                bytes += 24 + Unsafe.SizeOf<VectorLineStyle>();
                 if (!line.Style.DashArray.IsDefaultOrEmpty)
                     (arrays ??= new()).AddArray(
                         System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsArray(line.Style.DashArray)!);
@@ -2389,21 +2445,6 @@ internal sealed partial class MapRenderer
             _displayPitch,
             _viewportWidth,
             _viewportHeight);
-    }
-
-    private static int CountPlacements(
-        ReadOnlySpan<VectorSymbolPlacement> placements,
-        Predicate<VectorSymbolPlacement> predicate)
-    {
-        int count = 0;
-        foreach (VectorSymbolPlacement placement in placements)
-        {
-            if (predicate(placement))
-            {
-                count++;
-            }
-        }
-        return count;
     }
 
     private static void LogVectorRenderResult(
@@ -2518,6 +2559,9 @@ internal sealed partial class MapRenderer
         internal int TextureBatchCount;
         internal int DrawCallCount;
         internal int GlyphCandidateCount;
+        internal int PointRunCount;
+        internal int PointRunGlyphs;
+        internal int ExpandedPointGlyphs;
         internal int DrawableGlyphCount;
         internal int UnavailableGlyphCount;
         internal int GlyphTextureBatchCount;
@@ -2860,6 +2904,8 @@ internal sealed partial class MapRenderer
         internal List<VectorSymbolPlacement> Placements { get; } = [];
         internal List<VectorSymbolPlacement> DrawablePlacements { get; } = [];
         internal HashSet<long> IncompleteLabelGroups { get; } = [];
+        internal Dictionary<long, long> ReadyTimestamps { get; } = [];
+        internal HashSet<long> FadingGroups { get; } = [];
         internal HashSet<(long SymbolGroupId, int PlacementIndex)>
             SplitCollisionGroups { get; } = [];
         internal Dictionary<
@@ -3040,6 +3086,10 @@ internal sealed partial class MapRenderer
             _availableInstanceBuffers.TrimExcess();
             IncompleteLabelGroups.Clear();
             IncompleteLabelGroups.TrimExcess();
+            ReadyTimestamps.Clear();
+            ReadyTimestamps.TrimExcess();
+            FadingGroups.Clear();
+            FadingGroups.TrimExcess();
             SplitCollisionGroups.Clear();
             SplitCollisionGroups.TrimExcess();
             CollisionGroups.Clear();

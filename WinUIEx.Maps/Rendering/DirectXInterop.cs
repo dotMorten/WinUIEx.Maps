@@ -825,18 +825,20 @@ internal static class DirectXInterop
     }
 
     /// <summary>
-    /// Binds geometry and per-instance vertex streams at slots zero and one.
+    /// Binds geometry and a second vertex or instance stream at slots zero and one.
     /// </summary>
     internal static unsafe void SetVertexBuffers(
         IntPtr context,
         IntPtr vertexBuffer,
         uint vertexStride,
-        IntPtr instanceBuffer,
-        uint instanceStride)
+        IntPtr secondBuffer,
+        uint secondStride,
+        uint secondOffset = 0,
+        uint vertexOffset = 0)
     {
-        IntPtr* buffers = stackalloc IntPtr[2] { vertexBuffer, instanceBuffer };
-        uint* strides = stackalloc uint[2] { vertexStride, instanceStride };
-        uint* offsets = stackalloc uint[2] { 0, 0 };
+        IntPtr* buffers = stackalloc IntPtr[2] { vertexBuffer, secondBuffer };
+        uint* strides = stackalloc uint[2] { vertexStride, secondStride };
+        uint* offsets = stackalloc uint[2] { vertexOffset, secondOffset };
         IntPtr* vtable = *(IntPtr**)context;
         var method =
             (delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, uint*, uint*, void>)vtable[18];
@@ -908,6 +910,14 @@ internal static class DirectXInterop
         ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, void>)vtable[10])(context, 0, 1, samplers);
         IntPtr* buffers = stackalloc IntPtr[1] { constants };
         ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, void>)vtable[16])(context, 0, 1, buffers);
+    }
+
+    internal static unsafe void SetPixelShaderResources(IntPtr context, ReadOnlySpan<IntPtr> views)
+    {
+        IntPtr* vtable = *(IntPtr**)context;
+        fixed (IntPtr* pointers = views)
+            ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, void>)vtable[8])(
+                context, 0, (uint)views.Length, pointers);
     }
 
     /// <summary>

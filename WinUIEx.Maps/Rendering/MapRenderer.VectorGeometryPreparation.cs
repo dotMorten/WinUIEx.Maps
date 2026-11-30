@@ -31,11 +31,9 @@ internal sealed partial class MapRenderer
         RasterLayerState state,
         ulong fallbackMask)
     {
-        if (state.VectorStyleAssets?.HasExtrusions != true && (fallbackMask != 0 ||
-            _zoomAnimation.IsActive ||
-            _headingAnimation.IsActive ||
-            _pitchAnimation.IsActive ||
-            !CanEnumerateRasterScene(_displayZoom, state.Scene!.TileZoom)))
+        if (!CanEnumerateRasterScene(_displayZoom, state.Scene!.TileZoom) ||
+            (state.VectorStyleAssets?.HasExtrusions != true && (fallbackMask != 0 ||
+                _zoomAnimation.IsActive || _headingAnimation.IsActive || _pitchAnimation.IsActive)))
         {
             return false;
         }
@@ -52,7 +50,9 @@ internal sealed partial class MapRenderer
             _displayHeading,
             _displayPitch,
             _viewportWidth,
-            _viewportHeight);
+            _viewportHeight,
+            state.VectorStyleAssets?.HasExtrusions == true
+                ? GetExtrusionMeshBounds(state.VectorStyleAssets, state.Scene.TileZoom) : default);
         lock (_vectorGeometryPreparationSync)
         {
             if (_vectorGeometryPreparationJob?.Key == key)
@@ -63,7 +63,9 @@ internal sealed partial class MapRenderer
             {
                 // The current renderer scene is the replaceable pending request.
                 // Capture it only after obsolete work releases its input/device.
-                if (running.Key.RuntimeId == key.RuntimeId)
+                if (running.Key.RuntimeId == key.RuntimeId &&
+                    (running.Key with { SceneVersion = key.SceneVersion } != key ||
+                     !CanReusePreparedPan(layer, state, running)))
                     running.Cancellation.Cancel();
                 return true;
             }
@@ -81,7 +83,7 @@ internal sealed partial class MapRenderer
         }
 
         CancellationTokenSource cancellation = new();
-        VectorGeometryPreparationJob job = new(key, cancellation);
+        VectorGeometryPreparationJob job = new(key, cancellation, input.Longitude, input.Latitude, input.IncludedTiles);
         lock (_vectorGeometryPreparationSync)
         {
             _vectorGeometryPreparationJob = job;
@@ -150,10 +152,32 @@ internal sealed partial class MapRenderer
         List<VectorExtrusionPreparationTile>? extrusionTiles =
             state.VectorStyleAssets?.HasExtrusions == true &&
             state.VectorStyleAssets.HasVisibleExtrusions(_displayZoom) && NeedsExtrusionFrame(layer, state) ? [] : null;
+        HashSet<TileId>? capturedMeshes = extrusionTiles is null ? null : [];
+        ExtrusionFrame? reusable = extrusionTiles is null ? null : GetReusableExtrusionFrame(layer, state);
         HashSet<VectorTileInstanceKey> includedTiles = [];
         MapScene scene = CreateCurrentRasterScene(state.Scene!.TileZoom);
         if (state.VectorStyleAssets?.HasExtrusions == true)
             scene = CreateExtrusionScene(scene);
+        // Do not build any resolution arrays for a capture that will be rejected
+        // because a later tile is still fading.
+        if (layer.FadeDuration > TimeSpan.Zero)
+        {
+            foreach (var visible in scene.VisibleTiles)
+            {
+                if (_vectorTiles.TryGetValue(new(layer.RuntimeId, visible.Id), out var tile) &&
+                    ComputeLayerTileOpacity(Stopwatch.GetElapsedTime(tile.ReadyTimestamp),
+                        layer.FadeDuration, layer.Opacity) < layer.Opacity)
+                {
+                    input = null!;
+                    return false;
+                }
+            }
+        }
+        // During a flat pan, prepare already resident edge tiles too. The scheduler
+        // fetches this margin for labels; this does not request additional tiles.
+        bool panCoverage = CanPrepareFlatPan(state);
+        if (panCoverage)
+            scene = MapCamera.CreateLabelCollisionScene(scene);
         foreach (VisibleTile visibleTile in scene.VisibleTiles)
         {
             RasterTileKey tileKey = new(layer.RuntimeId, visibleTile.Id);
@@ -164,17 +188,10 @@ internal sealed partial class MapRenderer
                 continue;
             }
 
+            if (panCoverage && (!state.IncludesTile(tileKey.Id) ||
+                Stopwatch.GetElapsedTime(tile.ReadyTimestamp) < layer.FadeDuration))
+                continue;
             tile.MarkUsed();
-            double tileOpacity = ComputeLayerTileOpacity(
-                Stopwatch.GetElapsedTime(tile.ReadyTimestamp),
-                layer.FadeDuration,
-                layer.Opacity);
-            if (tileOpacity < layer.Opacity)
-            {
-                input = null!;
-                return false;
-            }
-
             includedTiles.Add(new(tileKey, visibleTile.WorldX));
             lineTiles.Add(new(
                 visibleTile,
@@ -182,7 +199,13 @@ internal sealed partial class MapRenderer
             polygonTiles.Add(new(
                 visibleTile,
                 tile.GetPolygons(_displayZoom)));
-            extrusionTiles?.Add(new(visibleTile, tile.ResolveExtrusions(_displayZoom)));
+            if (extrusionTiles is not null && key.ExtrusionBounds.Contains(visibleTile.WorldX, tileKey.Id.Y) &&
+                capturedMeshes!.Add(tileKey.Id) &&
+                (reusable is null || !reusable.Meshes.TryGetValue(tileKey.Id, out var mesh) ||
+                 mesh.Identity != tile.ExtrusionIdentity))
+            {
+                extrusionTiles.Add(new(tileKey.Id, tile.ExtrusionIdentity, tile.ResolveExtrusions(_displayZoom)));
+            }
         }
 
         IntPtr devicePointer = DevicePointer;
@@ -271,13 +294,14 @@ internal sealed partial class MapRenderer
             }
             if (currentJob && prepared.Key.RuntimeId == layer.RuntimeId &&
                 prepared.Key.Generation == state.Generation && prepared.Key.DeviceEpoch == _deviceEpoch &&
+                prepared.TileSize == layer.TileSize &&
                 state.VectorStyleAssets?.HasExtrusions == true &&
                 state.VectorStyleAssets.CanReuseExtrusions(prepared.Zoom, _displayZoom))
             {
                 AcceptExtrusionFrame(layer, state, prepared);
             }
             if (!currentJob ||
-                !prepared.Key.Matches(
+                !prepared.Key.MatchesConfiguration(
                     layer,
                     state,
                     _vectorTileVersion,
@@ -286,7 +310,8 @@ internal sealed partial class MapRenderer
                     _displayHeading,
                     _displayPitch,
                     _viewportWidth,
-                    _viewportHeight))
+                    _viewportHeight) ||
+                (prepared.Key.SceneVersion != state.SceneVersion && !CanReusePreparedPan(layer, state, completed.Job)))
             {
                 prepared.ReportCompletion(accepted: false);
                 prepared.Dispose();
@@ -369,6 +394,34 @@ internal sealed partial class MapRenderer
         }
     }
 
+    private bool CanPrepareFlatPan(RasterLayerState state) =>
+        state.RenderKind == LayerRenderKind.VectorPoints && _displayPitch == 0 &&
+        state.VectorStyleAssets?.HasExtrusions != true && state.FallbackTileZooms.Count == 0;
+
+    private bool CanReusePreparedPan(
+        LayerRenderSnapshot layer, RasterLayerState state, VectorGeometryPreparationJob job)
+    {
+        // A scene publication can race the worker even though the new viewport
+        // still fits the prepared geometry. Only the scene version may differ.
+        if (!CanPrepareFlatPan(state) || state.Scene is not { } scene ||
+            (job.Longitude == _displayLongitude && job.Latitude == _displayLatitude) ||
+            !CanEnumerateRasterScene(_displayZoom, scene.TileZoom) ||
+            !TryGetVectorPanOffset(job.Longitude, job.Latitude,
+                _displayLongitude, _displayLatitude, _displayZoom, _displayHeading,
+                _viewportWidth, _viewportHeight, out double x, out double y) ||
+            Math.Max(Math.Abs(x), Math.Abs(y)) > VectorGeometryCachePanLimit)
+            return false;
+
+        var visible = CreateCurrentRasterScene(scene.TileZoom).VisibleTiles;
+        foreach (var tile in visible)
+        {
+            if (!state.IncludesTile(tile.Id) ||
+                !job.IncludedTiles.Contains(new(new(layer.RuntimeId, tile.Id), tile.WorldX)))
+                return false;
+        }
+        return visible.Count != 0;
+    }
+
     private void CancelVectorGeometryPreparation()
     {
         List<CompletedVectorGeometryPreparation> completedJobs = [];
@@ -416,8 +469,7 @@ internal sealed partial class MapRenderer
             prepared = new(input) { TraceTiming = tracePreparation };
             if (input.ExtrusionTiles is not null)
             {
-                prepared.ExtrusionBatches = BuildExtrusionBatches(input, cancellationToken);
-                prepared.ExtrusionEvaluationFailures = input.ExtrusionTiles.Sum(tile => tile.Resolution.EvaluationFailures);
+                prepared.ExtrusionMeshes = BuildExtrusionMeshes(input, cancellationToken);
             }
             VectorPolygonPreparationTile[] polygonTiles = input.PolygonTiles;
             foreach (VectorPolygonPreparationTile tile in polygonTiles)
@@ -657,7 +709,7 @@ internal sealed partial class MapRenderer
         VectorExtrusionPreparationTile[]? ExtrusionTiles = null);
 
     private readonly record struct VectorExtrusionPreparationTile(
-        VisibleTile Tile, VectorExtrusionResolution Resolution);
+        TileId Id, object Identity, VectorExtrusionResolution Resolution);
 
     private readonly record struct VectorLinePreparationTile(
         VisibleTile Tile,
@@ -679,9 +731,10 @@ internal sealed partial class MapRenderer
         double Heading,
         double Pitch,
         double ViewportWidth,
-        double ViewportHeight)
+        double ViewportHeight,
+        MapCamera.TileBounds ExtrusionBounds = default)
     {
-        internal bool Matches(
+        internal bool MatchesConfiguration(
             LayerRenderSnapshot layer,
             RasterLayerState state,
             long vectorTileVersion,
@@ -695,7 +748,6 @@ internal sealed partial class MapRenderer
             Style == layer.Style &&
             Opacity == layer.Opacity &&
             Generation == state.Generation &&
-            SceneVersion == state.SceneVersion &&
             VectorTileVersion == vectorTileVersion &&
             DeviceEpoch == deviceEpoch &&
             Zoom == zoom &&
@@ -707,7 +759,10 @@ internal sealed partial class MapRenderer
 
     private sealed record VectorGeometryPreparationJob(
         VectorGeometryPreparationKey Key,
-        CancellationTokenSource Cancellation);
+        CancellationTokenSource Cancellation,
+        double Longitude,
+        double Latitude,
+        IReadOnlySet<VectorTileInstanceKey> IncludedTiles);
 
     private sealed record CompletedVectorGeometryPreparation(
         VectorGeometryPreparationJob Job,
@@ -719,6 +774,7 @@ internal sealed partial class MapRenderer
             VectorGeometryPreparationInput input)
         {
             Key = input.Key;
+            TileSize = input.Layer.TileSize;
             Longitude = input.Longitude;
             Latitude = input.Latitude;
             Zoom = input.Zoom;
@@ -760,8 +816,8 @@ internal sealed partial class MapRenderer
         internal VectorLineRenderResult LineResult;
 
         internal VectorPolygonRenderResult PolygonResult;
-        internal ExtrusionBatch[]? ExtrusionBatches;
-        internal int ExtrusionEvaluationFailures;
+        internal int TileSize { get; }
+        internal Dictionary<TileId, ExtrusionTileMesh>? ExtrusionMeshes;
 
         internal int LineVertexCount { get; private set; }
 
@@ -895,11 +951,11 @@ internal sealed partial class MapRenderer
 
         public void Dispose()
         {
-            if (ExtrusionBatches is not null)
+            if (ExtrusionMeshes is not null)
             {
-                foreach (var batch in ExtrusionBatches)
-                    batch.Buffer.Dispose();
-                ExtrusionBatches = null;
+                foreach (var mesh in ExtrusionMeshes.Values)
+                    mesh.Dispose();
+                ExtrusionMeshes = null;
             }
             DisposeCpuBuffers();
             if (CachedLineBatches is not null)

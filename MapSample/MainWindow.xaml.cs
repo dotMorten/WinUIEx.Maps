@@ -89,18 +89,23 @@ public sealed partial class MainWindow : Window
         AppTitleBar.Subtitle = title;
     }
 
-    private static void PreviousSample_Unloaded(object sender, RoutedEventArgs e)
+    private void PreviousSample_Unloaded(object sender, RoutedEventArgs e)
     {
         FrameworkElement previousSample = (FrameworkElement)sender;
         previousSample.Unloaded -= PreviousSample_Unloaded;
         // Wait for navigation and queued control unload handlers to release their references.
-        previousSample.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, static () =>
+        previousSample.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
-            _ = Task.Run(static () =>
+            bool returningHome = SampleFrame.Content is HomePage;
+            _ = Task.Run(() =>
             {
                 GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true);
                 GC.WaitForPendingFinalizers();
-                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true);
+                // Only the sample host knows when all maps have been retired. Return unused
+                // heap pages after their finalizers run, not during map-to-map navigation.
+                GC.Collect(GC.MaxGeneration,
+                    returningHome ? GCCollectionMode.Aggressive : GCCollectionMode.Forced,
+                    blocking: true, compacting: true);
             });
         });
     }

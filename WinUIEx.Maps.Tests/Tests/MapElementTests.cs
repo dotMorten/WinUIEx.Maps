@@ -2,6 +2,7 @@ using System.Collections.Specialized;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using WinUIEx.Maps.Rendering;
+using WinUIEx.Maps.Tests.UITestHelpers;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -312,6 +313,57 @@ public sealed class MapElementTests
         Assert.AreEqual(NotifyCollectionChangedAction.Remove, change.Action);
         Assert.AreEqual(2, change.OldItems?.Count);
         Assert.AreEqual(1, change.OldStartingIndex);
+    }
+
+    [TestMethod]
+    public void InterleavedTexturesBatchWithoutReorderingOverlappingIcons()
+    {
+        using MapRenderer renderer = new();
+        renderer.InitializeOffscreenForBenchmark(256, 256);
+        renderer.SetCameraTargetImmediately(0, 0, 4, 256, 256);
+        renderer.SetLayerRenderPlan([new(LayerRenderKind.MapElements, 0, 1, true, 1,
+            TimeSpan.Zero, 0, 24, 0, 256)]);
+        renderer.AddVectorTexturesForBenchmark(Enumerable.Range(1, 17)
+            .Select(i => new VectorSpriteTextureData(i, [(byte)i, 0, (byte)(255 - i), 255], 1, 1))
+            .ToArray());
+        List<MapIconSnapshot> icons = [];
+        for (int i = 1; i <= 16; i++)
+            icons.Add(new(i, (i - 8) * 12 * 360d / 4096, 0, 10, 10));
+        // Reuse slot zero over the eighth icon, then spill into a second batch.
+        icons.Add(new(1, 0, 0, 10, 10));
+        icons.Add(new(17, 108 * 360d / 4096, 0, 10, 10));
+        renderer.SetMapIcons(icons.ToArray());
+        using RenderingEventListener listener = new("IconRenderBatch");
+        var frame = renderer.CaptureOffscreenFrameForBenchmark();
+        for (int i = 1; i <= 17; i++)
+        {
+            int x = 128 + (i - 8) * 12;
+            Assert.AreEqual((byte)(i == 8 ? 1 : i), frame.Pixels.Span[(128 * 256 + x) * 4]);
+        }
+        Assert.AreSequenceEqual(new object?[] { 18, 18, 2, 2 }, listener.Events("IconRenderBatch")[^1].Payload);
+    }
+
+    [TestMethod]
+    public void DenseIconQueriesReuseScratchAndKeepPublishedOrderAcrossCellMoves()
+    {
+        MapIconSpatialIndex index = new();
+        var icons = Enumerable.Range(0, 4096)
+            .Select(i => new MapIconSnapshot(i, i % 2 == 0 ? 10 : -10, 0, 32, 32))
+            .ToArray();
+        index.Rebuild(icons);
+        var previous = index.GetVisibleForRender(0, 0, 3, 512, 512, 0, 0);
+        index.Update([new(64, icons[64] with { Longitude = -10 })]);
+        Assert.AreEqual(10d, previous[64].Longitude, "An update must not mutate the renderer's active span.");
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10; i++)
+            index.GetVisibleForRender(0, 0, 3, 512, 512, 0, 0);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.IsLessThan(1024L, allocated);
+        var visible = index.GetVisibleForRender(0, 0, 3, 512, 512, 0, 0);
+        Assert.AreEqual(-10d, visible[64].Longitude);
+        Assert.AreEqual(icons.Length, visible.Length);
+        for (int i = 0; i < visible.Length; i++)
+            Assert.AreEqual((long)i, visible[i].TextureId);
     }
 
     [TestMethod]

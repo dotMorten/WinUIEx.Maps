@@ -549,9 +549,10 @@ public sealed class MapControlLifecycleTests
             },
         });
         await AddAsync(host, map);
+        // Road owns both the vector base and its raster-detail worker.
         await MapControlTestUtilities.WaitForAsync(
             () => map.RendererHasDeviceResources &&
-                map.ActiveRasterWorkerCount == 1);
+                map.ActiveRasterWorkerCount == 2);
         await Task.Delay(100);
         await RemoveAsync(host, map);
         return new WeakReference<MapControl>(map);

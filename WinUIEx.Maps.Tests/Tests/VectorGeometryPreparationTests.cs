@@ -8,6 +8,76 @@ namespace WinUIEx.Maps.Tests;
 public sealed class VectorGeometryPreparationTests
 {
     [TestMethod]
+    public void WarmPanKeepsPreparingAcrossCoveredSceneBoundary()
+    {
+        TileId first = new(4, 4, 6);
+        TileId next = first with { X = first.X + 1 };
+        const double zoom = 5.5;
+        byte[] bytes = new MapboxVectorTileBuilder()
+            .AddPolygon("land", [[new(0, 0), new(4096, 0), new(4096, 4096), new(0, 4096)]])
+            .AddLine("road", [new(0, 2048), new(4096, 2048)]).Build();
+        var source = TestVectorTileSource.Create(first, bytes, """
+            {"version":8,"layers":[
+              {"type":"fill","source-layer":"land","paint":{"fill-color":"#ff0000"}},
+              {"type":"line","source-layer":"road","paint":{"line-color":"#00ff00","line-width":8}}]}
+            """, "{}", [0, 0, 0, 0], 1, 1);
+        var center = source.TileCenter;
+        using MapRenderer renderer = new();
+        renderer.InitializeOffscreenForBenchmark(256, 256);
+        renderer.SetLayerRenderPlan([new(LayerRenderKind.VectorPoints, 0, 1, true, 1,
+            TimeSpan.Zero, 0, 24, 0, 512, (int)MapStyle.Road)]);
+        void Pan(int offset, int version)
+        {
+            var location = MapCamera.LocationAtOffset(center.Longitude, center.Latitude, zoom, offset, 0);
+            renderer.SetCameraTargetImmediately(location.Longitude, location.Latitude, zoom, 256, 256);
+            if (version != 0)
+                renderer.ActivateRasterTileSet(1, 1, version,
+                    MapCamera.CreateScene(location.Longitude, location.Latitude, zoom, first.Zoom, 256, 256),
+                    _ => true, RasterSourceKind.Azure, LayerRenderKind.VectorPoints, false);
+        }
+
+        Pan(0, 1);
+        var features = VectorTileDecoder.Decode(bytes);
+        renderer.AddVectorTileForBenchmark(new(1, first), features, source.StyleAssets);
+        renderer.AddVectorTileForBenchmark(new(1, next), features, source.StyleAssets);
+        renderer.AddVectorTileForBenchmark(new(1, new(3, 2, 3)), new([]), source.StyleAssets);
+        renderer.RenderOffscreenFrameForBenchmark();
+
+        using RenderingEventListener events = new("VectorGeometryFrameCacheSummary", "VectorGeometryPreparationSummary");
+        using ManualResetEventSlim started = new(), release = new();
+        renderer.VectorGeometryPreparationStartingForTest = () =>
+        {
+            started.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException();
+        };
+        try
+        {
+            Pan(180, 0);
+            renderer.RenderOffscreenFrameForBenchmark();
+            Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(5)), "Recenter before the pan limit.");
+            Pan(300, 2);
+            renderer.RenderOffscreenFrameForBenchmark();
+        }
+        finally
+        {
+            release.Set();
+            Assert.IsTrue(SpinWait.SpinUntil(() => renderer.ActiveVectorGeometryPreparations == 0,
+                TimeSpan.FromSeconds(5)));
+        }
+        var frame = renderer.CaptureOffscreenFrameForBenchmark();
+        Assert.AreEqual(1, Assert.ContainsSingle(events.Events("VectorGeometryPreparationSummary")).Payload[1]);
+        var caches = events.Events("VectorGeometryFrameCacheSummary");
+        Assert.HasCount(6, caches);
+        Assert.IsTrue(caches.All(e => Equals(e.Payload[2], 1)), "No foreground rebuild on either side of the boundary.");
+        foreach (int x in new[] { 64, 230 })
+        {
+            Assert.AreEqual((byte)255, frame.Pixels.Span[(64 * 256 + x) * 4 + 2]);
+            Assert.AreEqual((byte)255, frame.Pixels.Span[(128 * 256 + x) * 4 + 1]);
+        }
+    }
+
+    [TestMethod]
     public void SupersededPreparationReleasesBeforeLatestInputIsCaptured()
     {
         TileId id = new(14, 4823, 6160);

@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace WinUIEx.Maps.Rendering;
 
 /// <summary>
@@ -49,6 +51,9 @@ internal sealed class MapIconSpatialIndex
     private const int GridSize = 64;
     private readonly Dictionary<int, List<int>> _cells = [];
     private MapIconSnapshot[] _icons = [];
+    private ulong[] _visibleMask = [];
+    private MapIconSnapshot[] _visibleSnapshots = [];
+    private bool _inDrawOrder;
     private double _maximumHorizontalAnchorExtent;
     private double _maximumVerticalAnchorExtent;
 
@@ -58,11 +63,17 @@ internal sealed class MapIconSpatialIndex
     public void Rebuild(MapIconSnapshot[] icons)
     {
         _icons = icons;
+        _visibleMask = new ulong[(icons.Length + 63) / 64];
+        if (_visibleSnapshots.Length > icons.Length)
+            _visibleSnapshots = [];
+        _inDrawOrder = true;
         _cells.Clear();
         _maximumHorizontalAnchorExtent = 0;
         _maximumVerticalAnchorExtent = 0;
         for (int index = 0; index < icons.Length; index++)
         {
+            if (index > 0 && CompareOrder(index - 1, index) > 0)
+                _inDrawOrder = false;
             Add(index, icons[index]);
         }
     }
@@ -81,6 +92,8 @@ internal sealed class MapIconSpatialIndex
             }
 
             MapIconSnapshot previous = _icons[update.Index];
+            if (previous.LayerIndex != update.Snapshot.LayerIndex || previous.OrderIndex != update.Snapshot.OrderIndex)
+                _inDrawOrder = false;
             int previousCell = GetCell(previous.Longitude, previous.Latitude);
             int currentCell = GetCell(update.Snapshot.Longitude, update.Snapshot.Latitude);
             if (previousCell != currentCell &&
@@ -113,7 +126,14 @@ internal sealed class MapIconSpatialIndex
         double viewportWidth,
         double viewportHeight,
         double heading = 0,
-        double pitch = 0)
+        double pitch = 0) =>
+        GetVisibleForRender(longitude, latitude, zoom, viewportWidth, viewportHeight, heading, pitch).ToArray();
+
+    // Only the render thread consumes this scratch, until its next query. Rebuild and
+    // incremental publication must never mutate an outstanding visible snapshot.
+    internal ReadOnlySpan<MapIconSnapshot> GetVisibleForRender(
+        double longitude, double latitude, double zoom, double viewportWidth, double viewportHeight,
+        double heading, double pitch)
     {
         if (_icons.Length == 0 ||
             viewportWidth <= 0 ||
@@ -146,7 +166,7 @@ internal sealed class MapIconSpatialIndex
         if ((maximumWorldX - minimumWorldX) >= 1 ||
             (maximumWorldY - minimumWorldY) >= 1)
         {
-            return [.. _icons];
+            return CopyAll();
         }
 
         double centerX = MapCamera.LongitudeToWorldX(longitude);
@@ -156,7 +176,7 @@ internal sealed class MapIconSpatialIndex
         int lastWorldX = (int)Math.Floor((centerX + maximumWorldX) * GridSize);
         if ((lastWorldX - firstWorldX + 1) >= GridSize)
         {
-            return [.. _icons];
+            return CopyAll();
         }
         int firstY = Math.Max(
             0,
@@ -165,7 +185,10 @@ internal sealed class MapIconSpatialIndex
             GridSize - 1,
             (int)Math.Floor((centerY + maximumWorldY) * GridSize));
 
-        HashSet<int> visibleIndexes = [];
+        // Each cell is visited at most once. Enumerating the selected bits preserves
+        // publication order even when an update has moved an icon to another cell.
+        Array.Clear(_visibleMask);
+        int count = 0;
         for (int y = firstY; y <= lastY; y++)
         {
             for (int worldX = firstWorldX; worldX <= lastWorldX; worldX++)
@@ -175,19 +198,52 @@ internal sealed class MapIconSpatialIndex
                 {
                     continue;
                 }
+                count += indexes.Count;
                 foreach (int index in indexes)
-                {
-                    visibleIndexes.Add(index);
-                }
+                    _visibleMask[index >> 6] |= 1UL << (index & 63);
             }
         }
-        return
-        [
-            .. visibleIndexes
-                .OrderBy(index => _icons[index].LayerIndex)
-                .ThenBy(index => GetOrderIndex(index, _icons[index]))
-                .Select(index => _icons[index]),
-        ];
+        if (count == 0)
+            return [];
+        if (_visibleSnapshots.Length < count)
+            _visibleSnapshots = new MapIconSnapshot[Math.Min(_icons.Length, Math.Max(count, _visibleSnapshots.Length * 2))];
+        int[]? unordered = _inDrawOrder ? null : new int[count];
+        int write = 0;
+        for (int word = 0; word < _visibleMask.Length; word++)
+        {
+            for (ulong bits = _visibleMask[word]; bits != 0; bits &= bits - 1)
+            {
+                int index = (word << 6) + BitOperations.TrailingZeroCount(bits);
+                if (unordered is not null)
+                    unordered[write++] = index;
+                else
+                    _visibleSnapshots[write++] = _icons[index];
+            }
+        }
+        if (unordered is not null)
+        {
+            Array.Sort(unordered, CompareOrder);
+            for (int index = 0; index < unordered.Length; index++)
+                _visibleSnapshots[index] = _icons[unordered[index]];
+        }
+        return _visibleSnapshots.AsSpan(0, count);
+    }
+
+    private ReadOnlySpan<MapIconSnapshot> CopyAll()
+    {
+        if (_visibleSnapshots.Length < _icons.Length)
+            _visibleSnapshots = new MapIconSnapshot[_icons.Length];
+        _icons.CopyTo(_visibleSnapshots, 0);
+        return _visibleSnapshots.AsSpan(0, _icons.Length);
+    }
+
+    private int CompareOrder(int left, int right)
+    {
+        int layer = _icons[left].LayerIndex.CompareTo(_icons[right].LayerIndex);
+        if (layer != 0)
+            return layer;
+        int order = GetOrderIndex(left, _icons[left]).CompareTo(GetOrderIndex(right, _icons[right]));
+        return order != 0 ? order : left.CompareTo(right);
     }
 
     /// <summary>

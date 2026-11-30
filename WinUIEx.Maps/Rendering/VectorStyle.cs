@@ -430,7 +430,7 @@ internal sealed partial class VectorStyleAssets
             return new VectorSymbolResolution([], 0, 0);
         }
 
-        List<VectorTileSymbol> symbols = new(textCache?.SymbolCapacity ?? 0);
+        using VectorStyleResultBuilder<VectorTileSymbol> symbols = new(textCache?.SymbolCapacity ?? 0);
         if (textCache is not null)
             textCache.GlyphVersion = _glyphAtlas.Version;
         VectorStyleResolutionCounts counts = Resolve(
@@ -448,6 +448,7 @@ internal sealed partial class VectorStyleAssets
             symbols,
             CancellationToken.None,
             ref counts);
+        int iconCount = symbols.Count;
         ResolveText(
             features,
             zoom,
@@ -456,7 +457,9 @@ internal sealed partial class VectorStyleAssets
             ref counts,
             CancellationToken.None,
             textCache);
-        ApplyTextFit(symbols, ref counts);
+        int textCount = symbols.Count - iconCount;
+        ApplyTextFit(symbols, iconCount, ref counts);
+        iconCount = symbols.Count - textCount;
         if (textCache is not null)
             textCache.SymbolCapacity = symbols.Count;
         return new VectorSymbolResolution(
@@ -464,7 +467,8 @@ internal sealed partial class VectorStyleAssets
             counts.EvaluationFailureCount,
             counts.UnavailableSpriteCount,
             counts.ResolvedGlyphCount,
-            counts.UnavailableGlyphCount);
+            counts.UnavailableGlyphCount,
+            iconCount);
     }
 
     internal VectorTileAccessibilityFeature[] ResolveAccessibilityFeatures(
@@ -616,12 +620,19 @@ internal sealed partial class VectorStyleAssets
     }
 
     private static void ApplyTextFit(
-        List<VectorTileSymbol> symbols,
+        VectorStyleResultBuilder<VectorTileSymbol> symbols,
+        int iconCount,
         ref VectorStyleResolutionCounts counts)
     {
+        int lastFit = iconCount - 1;
+        while (lastFit >= 0 && symbols.Items[lastFit].TextFit == VectorIconTextFit.None)
+            lastFit--;
+        if (lastFit < 0)
+            return;
+
         Dictionary<long, (double Left, double Top, double Right, double Bottom)>
             textBounds = [];
-        foreach (VectorTileSymbol symbol in symbols)
+        foreach (VectorTileSymbol symbol in symbols.Items[iconCount..])
         {
             if (symbol.Kind != VectorSymbolKind.Text ||
                 symbol.SymbolGroupId < 0)
@@ -646,9 +657,9 @@ internal sealed partial class VectorStyleAssets
             }
         }
 
-        for (int index = symbols.Count - 1; index >= 0; index--)
+        for (int index = lastFit; index >= 0; index--)
         {
-            VectorTileSymbol icon = symbols[index];
+            VectorTileSymbol icon = symbols.Items[index];
             if (icon.Kind != VectorSymbolKind.Icon ||
                 icon.TextFit == VectorIconTextFit.None)
             {
@@ -700,7 +711,7 @@ internal sealed partial class VectorStyleAssets
                     symbols.RemoveAt(index);
                     continue;
                 }
-                symbols[index] = icon with
+                symbols.Items[index] = icon with
                 {
                     Width = width,
                     Height = height,
@@ -715,7 +726,7 @@ internal sealed partial class VectorStyleAssets
                 };
                 continue;
             }
-            symbols[index] = icon with
+            symbols.Items[index] = icon with
             {
                 Width = fitWidth
                     ? Math.Max(icon.Width, fittedWidth)
@@ -736,7 +747,8 @@ internal sealed partial class VectorStyleAssets
     internal VectorLineResolution ResolveLines(
         VectorTileFeatureCollection features,
         double zoom,
-        VectorGeometryMembership? membership = null)
+        VectorGeometryMembership? membership = null,
+        int expectedCount = 0)
     {
         zoom = GetStyleZoom(zoom);
         if (_mapStyle == MapStyle.BlankAccessible)
@@ -744,7 +756,7 @@ internal sealed partial class VectorStyleAssets
             return new VectorLineResolution([], 0);
         }
 
-        using VectorStyleResultBuilder<VectorTileStyledLine> lines = new();
+        using VectorStyleResultBuilder<VectorTileStyledLine> lines = new(expectedCount);
         int evaluationFailureCount = 0;
         foreach (VectorLineStyleLayer layer in _style.LineLayers)
         {
@@ -760,6 +772,7 @@ internal sealed partial class VectorStyleAssets
             IReadOnlyList<VectorTileFeature> sourceFeatures = features.GetSourceLayer(layer.SourceLayer);
             VectorStyleFilterResult[]? filters = membership?.GetFilters(
                 layer, layer.FilterDependsOnZoom, sourceFeatures, zoom, false, layer.EvaluateFilter);
+            VectorLinePaint? paint = null;
             for (int featureIndex = 0; featureIndex < sourceFeatures.Count; featureIndex++)
             {
                 VectorTileFeature feature = sourceFeatures[featureIndex];
@@ -800,14 +813,11 @@ internal sealed partial class VectorStyleAssets
                     }
                     continue;
                 }
+                // Consecutive roads often use identical paint, even when the width changes with zoom.
+                if (paint is null || paint.Style != style)
+                    paint = new VectorLinePaint(layer.Order, style);
                 foreach (var path in feature.EnumerateLinePaths())
-                {
-                    lines.Add(new VectorTileStyledLine(
-                        layer.Order,
-                        path.Points,
-                        style,
-                        path.IsClosed));
-                }
+                    lines.Add(new VectorTileStyledLine(paint, path.Points, path.IsClosed));
             }
         }
         return new VectorLineResolution(lines.ToArray(), evaluationFailureCount);
@@ -867,7 +877,7 @@ internal sealed partial class VectorStyleAssets
         double zoom,
         bool createTextures,
         Dictionary<long, VectorSpriteTextureData>? textures,
-        List<VectorTileSymbol>? symbols,
+        VectorStyleResultBuilder<VectorTileSymbol>? symbols,
         CancellationToken cancellationToken)
     {
         VectorStyleResolutionCounts ignoredCounts = default;
@@ -887,7 +897,7 @@ internal sealed partial class VectorStyleAssets
         double zoom,
         bool createTextures,
         Dictionary<long, VectorSpriteTextureData>? textures,
-        List<VectorTileSymbol>? symbols,
+        VectorStyleResultBuilder<VectorTileSymbol>? symbols,
         CancellationToken cancellationToken,
         ref VectorStyleResolutionCounts counts,
         bool collectCounts = true)
@@ -1193,7 +1203,7 @@ internal sealed partial class VectorStyleAssets
         VectorTileFeatureCollection features,
         double zoom,
         double textScaleFactor,
-        List<VectorTileSymbol> symbols,
+        VectorStyleResultBuilder<VectorTileSymbol> symbols,
         ref VectorStyleResolutionCounts counts,
         CancellationToken cancellationToken,
         TextResolutionCache? cache = null)
@@ -1297,14 +1307,14 @@ internal sealed partial class VectorStyleAssets
         internal long GlyphVersion { get; set; }
 
         private sealed record Entry(double Zoom, double Scale, long GlyphVersion, VectorTileSymbol[] Symbols,
-            int FirstLabel, int LabelCount, int Failures, int MissingGlyphs, int Glyphs)
+            int FirstLabel, int LabelCount, int Failures, int MissingGlyphs, int Glyphs, long GlyphBytes)
         {
-            internal long Bytes => 128L + (long)Symbols.Length *
-                System.Runtime.CompilerServices.Unsafe.SizeOf<VectorTileSymbol>();
+            internal long Bytes => 128L + GlyphBytes +
+                (long)Symbols.Length * (VectorSymbolLayout.EstimatedBytes + Unsafe.SizeOf<VectorTileSymbol>());
         }
 
         internal bool TryAppend(VectorTextStyleLayer layer, double zoom, double scale, long glyphVersion,
-            List<VectorTileSymbol> symbols, ref VectorStyleResolutionCounts counts, ref int nextLabel)
+            VectorStyleResultBuilder<VectorTileSymbol> symbols, ref VectorStyleResolutionCounts counts, ref int nextLabel)
         {
             if (!_layers.TryGetValue(layer, out var entry) ||
                 (entry.MissingGlyphs != 0 && entry.GlyphVersion != glyphVersion))
@@ -1331,7 +1341,9 @@ internal sealed partial class VectorStyleAssets
                     Height = symbol.Height * ratio,
                     OffsetX = symbol.OffsetX * ratio,
                     OffsetY = symbol.OffsetY * ratio,
-                    Paint = symbol.Paint with { HaloOffset = haloOffset, HaloBlur = haloBlur },
+                    GlyphScale = symbol.Glyphs is null ? 1 : ratio,
+                    HaloOffset = haloOffset,
+                    HaloBlur = haloBlur,
                 } : symbol with { LabelId = symbol.LabelId + offset });
             counts.ResolvedGlyphCount += entry.Glyphs;
             counts.EvaluationFailureCount += entry.Failures;
@@ -1347,21 +1359,26 @@ internal sealed partial class VectorStyleAssets
         }
 
         internal void Store(VectorTextStyleLayer layer, double zoom, double scale, long glyphVersion,
-            List<VectorTileSymbol> symbols, int firstSymbol, int firstLabel, int labelCount,
+            VectorStyleResultBuilder<VectorTileSymbol> symbols, int firstSymbol, int firstLabel, int labelCount,
             VectorStyleResolutionCounts before, VectorStyleResolutionCounts after)
         {
             Remove(layer);
-            VectorTileSymbol[] saved = new VectorTileSymbol[symbols.Count - firstSymbol];
-            symbols.CopyTo(firstSymbol, saved, 0, saved.Length);
+            VectorTileSymbol[] saved = symbols.Items[firstSymbol..].ToArray();
             Entry entry = new(zoom, scale, glyphVersion, saved, firstLabel, labelCount,
                 after.EvaluationFailureCount - before.EvaluationFailureCount,
                 after.UnavailableGlyphCount - before.UnavailableGlyphCount,
-                after.ResolvedGlyphCount - before.ResolvedGlyphCount);
+                after.ResolvedGlyphCount - before.ResolvedGlyphCount,
+                after.GlyphBytes - before.GlyphBytes);
             _layers.Add(layer, entry);
             ByteSize += entry.Bytes;
             BuildCount++;
         }
     }
+
+    private readonly record struct ShapedGlyph(
+        long TextureId, uint Width, uint Height, int Left, int Top, double Pen);
+
+    private readonly record struct ShapedLine(int End, double Width, double BaselineOffset);
 
     private void AddTextSymbols(
         int order,
@@ -1370,7 +1387,7 @@ internal sealed partial class VectorStyleAssets
         VectorTextStyle text,
         int labelId,
         long symbolGroupId,
-        List<VectorTileSymbol> symbols,
+        VectorStyleResultBuilder<VectorTileSymbol> symbols,
         ref VectorStyleResolutionCounts counts)
     {
         const double glyphEmSize = 24;
@@ -1390,14 +1407,16 @@ internal sealed partial class VectorStyleAssets
             text.Text.Replace("\r\n", "\n", StringComparison.Ordinal)
                 .Replace('\r', '\n'),
             text);
-        List<(VectorGlyph Glyph, VectorSpriteTextureData Texture, double X)>[] shaped =
-            new List<(VectorGlyph, VectorSpriteTextureData, double)>[lines.Length];
-        double[] widths = new double[lines.Length];
-        double[] baselineOffsets = new double[lines.Length];
+        // Wrapping only removes characters. UTF-16 length bounds the number of glyphs.
+        int capacity = text.Text.Length;
+        Span<ShapedGlyph> shaped = capacity <= 64
+            ? stackalloc ShapedGlyph[capacity] : new ShapedGlyph[capacity];
+        Span<ShapedLine> rows = lines.Length <= 8
+            ? stackalloc ShapedLine[lines.Length] : new ShapedLine[lines.Length];
         double maximumWidth = 0;
+        int glyphCount = 0;
         for (int lineIndex = 0; lineIndex < lines.Length; lineIndex++)
         {
-            shaped[lineIndex] = [];
             double pen = 0;
             double minimumTop = double.PositiveInfinity;
             double maximumBottom = double.NegativeInfinity;
@@ -1418,7 +1437,8 @@ internal sealed partial class VectorStyleAssets
                 }
                 if (texture is not null)
                 {
-                    shaped[lineIndex].Add((glyph, texture, pen));
+                    shaped[glyphCount++] = new(texture.TextureId, texture.Width, texture.Height,
+                        glyph.Left, glyph.Top, pen);
                     double top = -glyph.Top * scale;
                     minimumTop = Math.Min(minimumTop, top);
                     maximumBottom = Math.Max(
@@ -1428,15 +1448,14 @@ internal sealed partial class VectorStyleAssets
                 pen += (glyph.Advance * scale) +
                     (text.LetterSpacing * text.Size);
             }
-            widths[lineIndex] = pen;
             maximumWidth = Math.Max(maximumWidth, pen);
-            if (double.IsFinite(minimumTop) &&
-                double.IsFinite(maximumBottom))
-            {
-                baselineOffsets[lineIndex] =
-                    -(minimumTop + maximumBottom) / 2;
-            }
+            rows[lineIndex] = new(glyphCount, pen,
+                double.IsFinite(minimumTop) && double.IsFinite(maximumBottom)
+                    ? -(minimumTop + maximumBottom) / 2 : 0);
         }
+
+        if (glyphCount == 0)
+            return;
 
         double lineHeight = text.Size * text.LineHeight;
         double totalHeight = Math.Max(lineHeight, lines.Length * lineHeight);
@@ -1456,52 +1475,63 @@ internal sealed partial class VectorStyleAssets
                     ? "right"
                     : "center"
             : text.Justify;
-        for (int lineIndex = 0; lineIndex < shaped.Length; lineIndex++)
+        VectorSymbolLayout layout = new(
+            order, point.X, point.Y, VectorSymbolKind.Text, paint.Color, paint.HaloColor,
+            linePoints, text.LineSpacing,
+            ViewportAligned: text.ViewportAligned,
+            SymbolGroupId: symbolGroupId,
+            SortKey: text.SortKey,
+            AllowOverlap: text.AllowOverlap,
+            IgnorePlacement: text.IgnorePlacement,
+            Optional: text.Optional,
+            CollisionPadding: text.CollisionPadding,
+            AvoidEdges: text.AvoidEdges,
+            KeepUpright: text.KeepUpright,
+            MaximumAngle: text.MaximumAngle);
+        counts.ResolvedGlyphCount += glyphCount;
+        VectorGlyphQuad[]? glyphs = glyphCount > 1 ? new VectorGlyphQuad[glyphCount] : null;
+        int glyphIndex = 0;
+        double minX = double.PositiveInfinity, minY = double.PositiveInfinity;
+        double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+        for (int lineIndex = 0; lineIndex < rows.Length; lineIndex++)
         {
+            var row = rows[lineIndex];
             double lineX = justify switch
             {
                 "left" => baseX,
-                "right" => baseX + maximumWidth - widths[lineIndex],
-                _ => baseX + ((maximumWidth - widths[lineIndex]) / 2),
+                "right" => baseX + maximumWidth - row.Width,
+                _ => baseX + ((maximumWidth - row.Width) / 2),
             };
             double baseline = baseY +
                 (lineIndex * lineHeight) +
                 (lineHeight / 2) +
-                baselineOffsets[lineIndex];
-            foreach ((VectorGlyph glyph, VectorSpriteTextureData texture, double x)
-                in shaped[lineIndex])
+                row.BaselineOffset;
+            while (glyphIndex < row.End)
             {
-                double left = lineX + x +
+                var glyph = shaped[glyphIndex];
+                double left = lineX + glyph.Pen +
                     ((glyph.Left - VectorGlyph.SdfBuffer) * scale);
                 double top = baseline +
                     ((-glyph.Top - VectorGlyph.SdfBuffer) * scale);
-                symbols.Add(new VectorTileSymbol(
-                    order,
-                    point.X,
-                    point.Y,
-                    texture.TextureId,
-                    texture.Width * scale,
-                    texture.Height * scale,
-                    left + ((texture.Width * scale) / 2),
-                    top + ((texture.Height * scale) / 2),
-                    VectorSymbolKind.Text,
-                    paint,
-                    labelId,
-                    linePoints,
-                    text.LineSpacing,
-                    ViewportAligned: text.ViewportAligned,
-                    SymbolGroupId: symbolGroupId,
-                    SortKey: text.SortKey,
-                    AllowOverlap: text.AllowOverlap,
-                    IgnorePlacement: text.IgnorePlacement,
-                    Optional: text.Optional,
-                    CollisionPadding: text.CollisionPadding,
-                    AvoidEdges: text.AvoidEdges,
-                    KeepUpright: text.KeepUpright,
-                    MaximumAngle: text.MaximumAngle));
-                counts.ResolvedGlyphCount++;
+                double width = glyph.Width * scale, height = glyph.Height * scale;
+                double offsetX = left + width / 2, offsetY = top + height / 2;
+                if (glyphs is null)
+                {
+                    symbols.Add(new(layout, glyph.TextureId, width, height, offsetX, offsetY,
+                        labelId, paint.HaloOffset, paint.HaloBlur));
+                    return;
+                }
+                glyphs[glyphIndex++] = new(glyph.TextureId, width, height, offsetX, offsetY);
+                minX = Math.Min(minX, left);
+                minY = Math.Min(minY, top);
+                maxX = Math.Max(maxX, left + width);
+                maxY = Math.Max(maxY, top + height);
             }
         }
+        // Keep one symbol per label. Its bounds also drive shield fitting and line eligibility.
+        counts.GlyphBytes += 24L + (long)glyphCount * Unsafe.SizeOf<VectorGlyphQuad>();
+        symbols.Add(new(layout, 0, maxX - minX, maxY - minY, (minX + maxX) / 2, (minY + maxY) / 2,
+            labelId, paint.HaloOffset, paint.HaloBlur, glyphs));
     }
 
     private string[] WrapText(
@@ -1599,7 +1629,7 @@ internal sealed partial class VectorStyleAssets
         double zoom,
         bool createTextures,
         Dictionary<long, VectorSpriteTextureData>? textures,
-        List<VectorTileSymbol>? symbols,
+        VectorStyleResultBuilder<VectorTileSymbol>? symbols,
         CancellationToken cancellationToken)
     {
         VectorStyleResolutionCounts counts = default;
@@ -1801,6 +1831,7 @@ internal sealed partial class VectorStyleAssets
         internal int UnavailableSpriteCount;
         internal int UnavailableGlyphCount;
         internal int ResolvedGlyphCount;
+        internal long GlyphBytes;
     }
 }
 

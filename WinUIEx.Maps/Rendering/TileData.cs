@@ -98,20 +98,15 @@ internal sealed record VectorSpriteTextureData(
     uint Height);
 
 /// <summary>
-/// Describes one style-resolved point symbol in tile-local coordinates and display pixels.
+/// Placement and paint shared by all glyphs in a label, including its cached and resized layouts.
 /// </summary>
-internal readonly record struct VectorTileSymbol(
+internal sealed record VectorSymbolLayout(
     int StyleLayerOrder,
     double X,
     double Y,
-    long TextureId,
-    double Width,
-    double Height,
-    double OffsetX,
-    double OffsetY,
     VectorSymbolKind Kind = VectorSymbolKind.Icon,
-    VectorTextPaint Paint = default,
-    int LabelId = -1,
+    Vector4 Color = default,
+    Vector4 HaloColor = default,
     VectorTilePoint[]? LinePoints = null,
     double LineSpacing = 250,
     double Opacity = 1,
@@ -131,7 +126,86 @@ internal readonly record struct VectorTileSymbol(
     bool KeepUpright = true,
     double MaximumAngle = Math.PI / 4,
     VectorSpriteContent? IconContent = null,
-    bool IsClosedLine = false);
+    bool IsClosedLine = false)
+{
+    // Includes the object header and alignment; paths and sprite content have separate owners.
+    internal const int EstimatedBytes = 208;
+}
+
+internal readonly record struct VectorGlyphQuad(
+    long TextureId, double Width, double Height, double OffsetX, double OffsetY);
+
+internal readonly record struct VectorTileSymbol(
+    VectorSymbolLayout Layout,
+    long TextureId,
+    double Width,
+    double Height,
+    double OffsetX,
+    double OffsetY,
+    int LabelId,
+    double HaloOffset,
+    double HaloBlur,
+    VectorGlyphQuad[]? Glyphs = null,
+    double GlyphScale = 1)
+{
+    internal int ComponentCount => Glyphs?.Length ?? 1;
+
+    internal VectorTileSymbol GetComponent(int index)
+    {
+        if (Glyphs is null)
+            return this;
+        var glyph = Glyphs[index];
+        return new(Layout, glyph.TextureId, glyph.Width * GlyphScale, glyph.Height * GlyphScale,
+            glyph.OffsetX * GlyphScale, glyph.OffsetY * GlyphScale, LabelId, HaloOffset, HaloBlur);
+    }
+
+    internal VectorTileSymbol(
+        int StyleLayerOrder, double X, double Y, long TextureId,
+        double Width, double Height, double OffsetX, double OffsetY,
+        VectorSymbolKind Kind = VectorSymbolKind.Icon, VectorTextPaint Paint = default,
+        int LabelId = -1, VectorTilePoint[]? LinePoints = null, double LineSpacing = 250,
+        double Opacity = 1, bool ContinuousLinePlacement = false, double Rotation = 0,
+        VectorIconPaint IconPaint = default, long SymbolGroupId = -1, double SortKey = 0,
+        bool AllowOverlap = false, bool IgnorePlacement = false, bool Optional = false,
+        VectorIconTextFit TextFit = VectorIconTextFit.None, bool ViewportAligned = false,
+        Vector4 TextFitPadding = default, double CollisionPadding = 2,
+        bool AvoidEdges = false, bool KeepUpright = true, double MaximumAngle = Math.PI / 4,
+        VectorSpriteContent? IconContent = null, bool IsClosedLine = false)
+        : this(new VectorSymbolLayout(StyleLayerOrder, X, Y, Kind, Paint.Color, Paint.HaloColor,
+            LinePoints, LineSpacing, Opacity, ContinuousLinePlacement, Rotation, IconPaint,
+            SymbolGroupId, SortKey, AllowOverlap, IgnorePlacement, Optional, TextFit,
+            ViewportAligned, TextFitPadding, CollisionPadding, AvoidEdges, KeepUpright,
+            MaximumAngle, IconContent, IsClosedLine),
+            TextureId, Width, Height, OffsetX, OffsetY, LabelId, Paint.HaloOffset, Paint.HaloBlur)
+    {
+    }
+
+    internal int StyleLayerOrder => Layout.StyleLayerOrder;
+    internal double X => Layout.X;
+    internal double Y => Layout.Y;
+    internal VectorSymbolKind Kind => Layout.Kind;
+    internal VectorTextPaint Paint => new(Layout.Color, Layout.HaloColor, HaloOffset, HaloBlur);
+    internal VectorTilePoint[]? LinePoints => Layout.LinePoints;
+    internal double LineSpacing => Layout.LineSpacing;
+    internal double Opacity => Layout.Opacity;
+    internal bool ContinuousLinePlacement => Layout.ContinuousLinePlacement;
+    internal double Rotation => Layout.Rotation;
+    internal VectorIconPaint IconPaint => Layout.IconPaint;
+    internal long SymbolGroupId => Layout.SymbolGroupId;
+    internal double SortKey => Layout.SortKey;
+    internal bool AllowOverlap => Layout.AllowOverlap;
+    internal bool IgnorePlacement => Layout.IgnorePlacement;
+    internal bool Optional => Layout.Optional;
+    internal VectorIconTextFit TextFit => Layout.TextFit;
+    internal bool ViewportAligned => Layout.ViewportAligned;
+    internal Vector4 TextFitPadding => Layout.TextFitPadding;
+    internal double CollisionPadding => Layout.CollisionPadding;
+    internal bool AvoidEdges => Layout.AvoidEdges;
+    internal bool KeepUpright => Layout.KeepUpright;
+    internal double MaximumAngle => Layout.MaximumAngle;
+    internal VectorSpriteContent? IconContent => Layout.IconContent;
+    internal bool IsClosedLine => Layout.IsClosedLine;
+}
 
 /// <summary>
 /// Describes one projected vector symbol rectangle ready for texture batching.
@@ -160,7 +234,22 @@ internal readonly record struct VectorSymbolPlacement(
     bool Optional = false,
     long CollisionFamily = -1,
     double CollisionPadding = 2,
-    bool AvoidEdges = false);
+    bool AvoidEdges = false,
+    ProjectedGlyphRun Run = default)
+{
+    internal int GlyphCount => Kind == VectorSymbolKind.Text ? Run.Glyphs?.Length ?? 1 : 0;
+}
+
+internal readonly record struct ProjectedGlyphRun(
+    VectorGlyphQuad[]? Glyphs, double Scale, double AnchorX, double AnchorY)
+{
+    internal (double Left, double Top, double Width, double Height) Project(VectorGlyphQuad glyph)
+    {
+        double width = glyph.Width * Scale, height = glyph.Height * Scale;
+        return (AnchorX - width / 2 + glyph.OffsetX * Scale,
+            AnchorY - height / 2 + glyph.OffsetY * Scale, width, height);
+    }
+}
 
 /// <summary>
 /// Carries resolved point symbols and privacy-safe aggregate failures for one display zoom.
@@ -170,7 +259,8 @@ internal sealed record VectorSymbolResolution(
     int EvaluationFailureCount,
     int UnavailableSpriteCount,
     int ResolvedGlyphCount = 0,
-    int UnavailableGlyphCount = 0);
+    int UnavailableGlyphCount = 0,
+    int IconCount = 0);
 
 /// <summary>
 /// Groups projected symbols sharing one sprite texture.
@@ -212,12 +302,16 @@ internal enum VectorIconTextFit
     Both,
 }
 
+internal sealed record VectorLinePaint(int StyleLayerOrder, VectorLineStyle Style);
+
 internal readonly record struct VectorTileStyledLine(
-    int StyleLayerOrder,
+    VectorLinePaint Paint,
     VectorTilePoint[] Points,
-    VectorLineStyle Style,
     bool IsClosed = false)
 {
+    internal int StyleLayerOrder => Paint.StyleLayerOrder;
+    internal VectorLineStyle Style => Paint.Style;
+
     internal int ProjectedPointCount => Points.Length +
         (IsClosed && Points.Length != 0 && Points[0] != Points[^1] ? 1 : 0);
 }

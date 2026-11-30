@@ -798,10 +798,11 @@ internal abstract class DirectXRenderer : IDisposable
     /// </summary>
     private void RenderLoop()
     {
-        WaitHandle[] handles = [_renderRequested, _shutdownRequested];
+        // Animated frames can keep requesting another pass. Shutdown must win when both are signaled.
+        WaitHandle[] handles = [_shutdownRequested, _renderRequested];
         try
         {
-            while (WaitHandle.WaitAny(handles) == 0)
+            while (WaitHandle.WaitAny(handles) == 1)
             {
                 TryRender();
             }
@@ -994,7 +995,6 @@ internal abstract class DirectXRenderer : IDisposable
 
         _threadRunning = false;
         _shutdownRequested.Set();
-        _renderRequested.Set();
         if (_renderThread is not null && _renderThread != Thread.CurrentThread)
         {
             _renderThreadStopped.WaitOne();

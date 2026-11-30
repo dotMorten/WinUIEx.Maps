@@ -367,7 +367,7 @@ public sealed class VectorTileDecoderTests
         VectorTileSymbol[] symbols =
         [
             first with { OffsetX = -10 },
-            first with { LabelId = 8, StyleLayerOrder = 4 },
+            first with { LabelId = 8, Layout = first.Layout with { StyleLayerOrder = 4 } },
             first with { OffsetX = 10 },
         ];
         MapRenderer.VectorSymbolProjectionData data = new(symbols);
@@ -731,7 +731,7 @@ public sealed class VectorTileDecoderTests
         VectorTileSymbol[] permissive = CreateLineGlyphs(sharpPath)
             .Select(symbol => symbol with
             {
-                MaximumAngle = Math.PI,
+                Layout = symbol.Layout with { MaximumAngle = Math.PI },
             })
             .ToArray();
 
@@ -772,7 +772,7 @@ public sealed class VectorTileDecoderTests
             0,
             0));
         Assert.ContainsSingle(MapRenderer.ProjectVectorSymbols(
-            [crossing with { AvoidEdges = true }],
+            [crossing with { Layout = crossing.Layout with { AvoidEdges = true } }],
             tile,
             640,
             480,

@@ -148,6 +148,9 @@ public sealed partial class MapControl : Control
     private bool _lifecycleSubscriptionsAttached;
     private bool _unloadReconciliationQueued;
     private bool _isMapElementSnapshotQueued;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueue _elementDispatcher;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _elementChangeTimer;
+    private long _lastElementChangeTimestamp;
     private readonly object _pendingElementChangesSync = new();
     private readonly HashSet<MapElement> _pendingElementChanges =
         new(ReferenceEqualityComparer.Instance);
@@ -279,7 +282,8 @@ public sealed partial class MapControl : Control
         _renderer.AccessibilitySnapshotChanged +=
             OnRendererAccessibilitySnapshotChanged;
         _renderer.OpaqueVectorCanvasChanged += OnOpaqueVectorCanvasChanged;
-        _iconService = new MapIconService(_renderer, DispatcherQueue);
+        _elementDispatcher = DispatcherQueue;
+        _iconService = new MapIconService(_renderer, _elementDispatcher);
         _rasterTileManager = new RasterTileManager(_renderer);
         _rasterTileManager.AttributionChanged += OnAttributionChanged;
         _rasterTileManager.AzureAuthenticationFailed +=
@@ -633,6 +637,12 @@ public sealed partial class MapControl : Control
         _layers.Changing -= OnCollectionChanging;
         _layers.CollectionChanged -= OnLayersChanged;
         DetachAllLayers();
+        if (_elementChangeTimer is { } timer)
+        {
+            timer.Stop();
+            timer.Tick -= OnElementChangeTick;
+            _elementChangeTimer = null;
+        }
         lock (_pendingElementChangesSync)
         {
             _pendingElementChanges.Clear();
@@ -784,17 +794,6 @@ public sealed partial class MapControl : Control
         {
             return;
         }
-        if (!DispatcherQueue.HasThreadAccess)
-        {
-            QueueMapElementChange(element);
-            return;
-        }
-
-        QueueMapElementChange(element);
-    }
-
-    private void QueueMapElementChange(MapElement element)
-    {
         lock (_pendingElementChangesSync)
         {
             _pendingElementChanges.Add(element);
@@ -805,9 +804,9 @@ public sealed partial class MapControl : Control
             _areElementChangesQueued = true;
         }
 
-        if (!DispatcherQueue.TryEnqueue(
+        if (!_elementDispatcher.TryEnqueue(
             Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
-            ProcessPendingMapElementChanges))
+            DispatchPendingMapElementChanges))
         {
             lock (_pendingElementChangesSync)
             {
@@ -817,8 +816,39 @@ public sealed partial class MapControl : Control
         }
     }
 
+    private void DispatchPendingMapElementChanges()
+    {
+        // Publish isolated edits immediately. During a burst keep collecting changes
+        // instead of dispatching thousands of tiny updates between rendered frames.
+        var interval = TimeSpan.FromMilliseconds(4);
+        var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(_lastElementChangeTimestamp);
+        if (elapsed >= interval || !_lifecycleSubscriptionsAttached)
+        {
+            ProcessPendingMapElementChanges();
+            return;
+        }
+
+        if (_elementChangeTimer is null)
+        {
+            _elementChangeTimer = _elementDispatcher.CreateTimer();
+            _elementChangeTimer.IsRepeating = false;
+        }
+        if (_elementChangeTimer.IsRunning)
+            return;
+        _elementChangeTimer.Interval = interval - elapsed;
+        _elementChangeTimer.Tick += OnElementChangeTick;
+        _elementChangeTimer.Start();
+    }
+
+    private void OnElementChangeTick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
+    {
+        sender.Tick -= OnElementChangeTick;
+        ProcessPendingMapElementChanges();
+    }
+
     private void ProcessPendingMapElementChanges()
     {
+        _lastElementChangeTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
         MapElement[] changes;
         lock (_pendingElementChangesSync)
         {
@@ -827,7 +857,7 @@ public sealed partial class MapControl : Control
             _areElementChangesQueued = false;
         }
         bool rebuildSnapshots = false;
-        List<MapIcon> changedIcons = [];
+        List<MapIcon> changedIcons = new(changes.Length);
         foreach (MapElement element in changes)
         {
             if (element is MapIcon icon)

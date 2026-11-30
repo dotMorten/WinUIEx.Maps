@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Numerics;
@@ -30,8 +31,8 @@ namespace WinUIEx.Maps.Rendering;
 /// <para>
 /// Element snapshots are protected by <c>_mapElementsSync</c>. During a frame, the spatial
 /// index supplies candidates in layer and element order; the render thread projects and
-/// culls them, batching only consecutive same-texture icons so vector elements retain their
-/// exact collection positions. ETW contains only identifiers, dimensions, sanitized failure
+/// culls them, batching consecutive icons in visual order without crossing a geometry or
+/// layer boundary. ETW contains only identifiers, dimensions, sanitized failure
 /// metadata, and aggregate counts, never icon pixels or XAML content.
 /// </para>
 /// </remarks>
@@ -458,12 +459,12 @@ internal sealed partial class MapRenderer : DirectXRenderer
     /// Returns spatially narrowed icon candidates in published visual order.
     /// </summary>
     private void GetVisibleMapElements(
-        out MapIconSnapshot[] icons,
+        out ReadOnlySpan<MapIconSnapshot> icons,
         out MapGeometrySnapshot[] geometries)
     {
         lock (_mapElementsSync)
         {
-            icons = _mapIcons.GetVisible(
+            icons = _mapIcons.GetVisibleForRender(
                 _displayLongitude,
                 _displayLatitude,
                 _displayZoom,
@@ -476,72 +477,77 @@ internal sealed partial class MapRenderer : DirectXRenderer
     }
 
     /// <summary>
-    /// Draws a consecutive same-texture icon run without crossing another element's visual
-    /// order position.
+    /// Draws consecutive icons in snapshot order. Texture selection is per instance so
+    /// overlapping icons never need to be sorted by texture.
     /// </summary>
     private unsafe IconDrawResult DrawMapIconRun(
         IntPtr context,
-        MapIconSnapshot[] icons,
+        ReadOnlySpan<MapIconSnapshot> icons,
         int startIndex,
         int count,
         double layerOpacity)
     {
-        if (count <= 0 ||
-            (uint)startIndex >= (uint)icons.Length ||
-            !_iconTextures.TryGetValue(
-                icons[startIndex].TextureId,
-                out TileTexture? texture))
-        {
-            return new IconDrawResult(Math.Max(0, count), 0, 0, 0);
-        }
-
-        List<IconInstance> instances = new(count);
-        int endIndex = Math.Min(icons.Length, startIndex + count);
-        for (int index = startIndex; index < endIndex; index++)
-        {
-            MapIconSnapshot icon = icons[index];
-            if (icon.TextureId != icons[startIndex].TextureId ||
-                !MapCamera.TryProjectLocation(
-                    icon.Longitude,
-                    icon.Latitude,
-                    _displayLongitude,
-                    _displayLatitude,
-                    _displayZoom,
-                    _viewportWidth,
-                    _viewportHeight,
-                    _displayHeading,
-                    _displayPitch,
-                    out MapViewportPoint point))
-            {
-                continue;
-            }
-
-            MapViewportPoint topLeft = GetMapIconTopLeft(point, icon);
-            double left = topLeft.X;
-            double top = topLeft.Y;
-            if (!MapCamera.IsRectangleVisible(
-                left,
-                top,
-                icon.Width,
-                icon.Height,
-                _viewportWidth,
-                _viewportHeight))
-            {
-                continue;
-            }
-            instances.Add(CreateIconInstance(
-                left,
-                top,
-                icon.Width,
-                icon.Height,
-                rotation: 0));
-        }
-        if (instances.Count == 0)
+        if (_iconTextures.Count == 0)
         {
             return new IconDrawResult(count, 0, 0, 0);
         }
 
-        int drawCallCount = 0;
+        Span<IntPtr> views = stackalloc IntPtr[MapShaders.MapIconTextureSlots];
+        int viewCount = 0, instanceCount = 0, drawableCount = 0, draws = 0;
+        IconInstance[]? rental = null;
+        Span<IconInstance> instances = count <= 32
+            ? stackalloc IconInstance[count]
+            : (rental = ArrayPool<IconInstance>.Shared.Rent(Math.Min(count, IconInstanceCapacity)));
+        try
+        {
+            foreach (ref readonly var icon in icons.Slice(startIndex, count))
+            {
+                if (!_iconTextures.TryGetValue(icon.TextureId, out var texture) ||
+                    !MapCamera.TryProjectLocation(
+                        icon.Longitude, icon.Latitude, _displayLongitude, _displayLatitude,
+                        _displayZoom, _viewportWidth, _viewportHeight, _displayHeading, _displayPitch,
+                        out MapViewportPoint point))
+                    continue;
+
+                MapViewportPoint topLeft = GetMapIconTopLeft(point, icon);
+                if (!MapCamera.IsRectangleVisible(topLeft.X, topLeft.Y, icon.Width, icon.Height,
+                        _viewportWidth, _viewportHeight))
+                    continue;
+
+                int slot = views[..viewCount].IndexOf(texture.ViewPointer);
+                if (instanceCount == IconInstanceCapacity || (slot < 0 && viewCount == views.Length))
+                {
+                    DrawMapIconBatch(context, instances[..instanceCount], views[..viewCount], layerOpacity);
+                    draws++;
+                    viewCount = instanceCount = 0;
+                    slot = -1;
+                }
+                if (slot < 0)
+                {
+                    slot = viewCount++;
+                    views[slot] = texture.ViewPointer;
+                }
+                instances[instanceCount++] = CreateIconInstance(
+                    topLeft.X, topLeft.Y, icon.Width, icon.Height, rotation: 0, textureIndex: slot);
+                drawableCount++;
+            }
+            if (instanceCount != 0)
+            {
+                DrawMapIconBatch(context, instances[..instanceCount], views[..viewCount], layerOpacity);
+                draws++;
+            }
+            return new IconDrawResult(count, drawableCount, draws, draws);
+        }
+        finally
+        {
+            if (rental is not null)
+                ArrayPool<IconInstance>.Shared.Return(rental);
+        }
+    }
+
+    private unsafe void DrawMapIconBatch(
+        IntPtr context, ReadOnlySpan<IconInstance> instances, Span<IntPtr> views, double layerOpacity)
+    {
         SetBlendState(context, _premultipliedBlendStatePointer);
         TileConstants layerConstants = new(
             new Vector4(1, 1, 0, 0),
@@ -559,26 +565,21 @@ internal sealed partial class MapRenderer : DirectXRenderer
         SetVertexShader(context, _iconVertexShaderPointer);
         SetPixelShader(
             context,
-            _iconPixelShaderPointer,
-            texture.ViewPointer,
+            views.Length == 1 ? _iconPixelShaderPointer : _mapIconPixelShaderPointer,
+            views[0],
             _samplerPointer,
             _constantBufferPointer);
-        Span<IconInstance> remaining = CollectionsMarshal.AsSpan(instances);
-        while (!remaining.IsEmpty)
+        uint startInstance;
+        fixed (IconInstance* pointer = instances)
+            startInstance = WriteIconInstances(context, pointer, instances.Length);
+        if (views.Length > 1)
+            SetPixelShaderResources(context, views);
+        DrawIndexedInstanced(context, (uint)instances.Length, startInstance);
+        if (views.Length > 1)
         {
-            Span<IconInstance> chunk = remaining[..Math.Min(
-                IconInstanceCapacity,
-                remaining.Length)];
-            uint startInstance;
-            fixed (IconInstance* instancePointer = chunk)
-            {
-                startInstance = WriteIconInstances(context, instancePointer, chunk.Length);
-            }
-            DrawIndexedInstanced(context, (uint)chunk.Length, startInstance);
-            drawCallCount++;
-            remaining = remaining[chunk.Length..];
+            views.Clear();
+            SetPixelShaderResources(context, views);
         }
-        return new IconDrawResult(count, instances.Count, 1, drawCallCount);
     }
 
     private unsafe uint WriteIconInstances(
@@ -650,7 +651,8 @@ internal sealed partial class MapRenderer : DirectXRenderer
         double top,
         double width,
         double height,
-        double rotation)
+        double rotation,
+        int textureIndex = 0)
     {
         double cosine = Math.Cos(rotation);
         double sine = Math.Sin(rotation);
@@ -668,7 +670,7 @@ internal sealed partial class MapRenderer : DirectXRenderer
                 horizontalY,
                 verticalX,
                 verticalY),
-            new Vector4(centerX, centerY, 0, 0));
+            new Vector4(centerX, centerY, textureIndex, 0));
     }
 
     /// <summary>

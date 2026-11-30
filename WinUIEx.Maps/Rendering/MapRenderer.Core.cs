@@ -156,6 +156,13 @@ internal sealed partial class MapRenderer : DirectXRenderer
         base.Resume();
     }
 
+    internal override void Suspend()
+    {
+        base.Suspend();
+        // No frame can accept a worker result while suspended. Keep the displayed caches for reload.
+        CancelVectorGeometryPreparation();
+    }
+
     internal void ReleaseDormantResources()
     {
         SuspendBackgroundWork();
@@ -542,6 +549,15 @@ internal sealed partial class MapRenderer : DirectXRenderer
 
         LayerRenderSnapshot[] plan = _layerRenderPlan;
         bool hasRasterFade = false;
+        // A new scene can restore cached zooms even when every displayed tile is
+        // already opaque. Retire them before either geometry cache checks its key.
+        foreach (var layer in plan)
+        {
+            if (layer.Kind == LayerRenderKind.VectorPoints && layer.IsVisible && layer.Opacity > 0 &&
+                _displayZoom >= layer.MinZoom && _displayZoom < layer.MaxZoom &&
+                _rasterLayers.TryGetValue(layer.RuntimeId, out var state))
+                RetireCoveredVectorFallbacks(layer, state);
+        }
         VectorAccessibilityCacheKey accessibilityKey =
             CreateVectorAccessibilityCacheKey(activeScene);
         bool updateAccessibility =
@@ -652,7 +668,7 @@ internal sealed partial class MapRenderer : DirectXRenderer
             _lastVectorAccessibilityCacheKey = accessibilityKey;
         }
         TrimRasterTileCache();
-        TrimVectorTileCache();
+        TrimVectorTileCache(activeScene);
         _hasActiveFrameFade = hasRasterFade;
         if (hasRasterFade)
         {

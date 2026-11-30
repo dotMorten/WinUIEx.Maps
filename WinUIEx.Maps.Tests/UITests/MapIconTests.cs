@@ -272,6 +272,34 @@ public sealed class MapIconTests
         });
 
     [TestMethod]
+    public Task SharedIconSwapsStillInvalidateEveryPublishedInstance() =>
+        MapControlTestHost.LoadMapControlAsync(async map =>
+        {
+            using RenderingEventListener listener = new("IconUpdatesPublished", "IconRasterized");
+            var first = new FontIcon { Glyph = "\uE81D" };
+            var second = new FontIcon { Glyph = "\uE946" };
+            var location = new Geopoint(new BasicGeoposition());
+            var icons = Enumerable.Range(0, 64).Select(_ => new MapIcon(first, location)).ToArray();
+            var layer = new MapElementsLayer();
+            layer.MapElements.AddRange(icons);
+            layer.MapElements.Add(new MapIcon(second, location));
+            map.Layers.Add(layer);
+            map.Layers.Add(new MapElementsLayer { MapElements = [icons[0], icons[^1]] });
+            await WaitForAsync(() => listener.Events("IconRasterized").Length >= 2);
+            // Moving the first icon swaps the tail into its old slot. Move both repeatedly.
+            foreach (var target in new[] { second, first, second })
+            {
+                await Task.Run(() => { icons[0].IconElement = target; icons[^1].IconElement = target; });
+                await WaitForAsync(() => map.GetIconTextureReferenceCount(second) ==
+                    (ReferenceEquals(target, second) ? 5 : 1));
+            }
+            int prior = listener.Events("IconUpdatesPublished").Length;
+            second.FontSize = 40;
+            await WaitForAsync(() => listener.Events("IconUpdatesPublished").Skip(prior)
+                .Any(e => Equals(e.Payload[0], 3) && Equals(e.Payload[1], 5)));
+        });
+
+    [TestMethod]
     public Task LargeFontIconUsesItsDesiredSize() =>
         MapControlTestHost.LoadUIAsync(
             () => new FontIcon

@@ -147,6 +147,64 @@ public sealed class VectorSymbolTemporalTests
     }
 
     [TestMethod]
+    public void CurvedTextRunFollowsTheSamePathAsIndividualGlyphs()
+    {
+        VectorTilePoint[] path = [new(0, 0.5), new(0.5, 0.48), new(1, 0.5)];
+        VectorTileSymbol run = new(0, 0, 0, 0, 48, 18, 0, 0,
+            VectorSymbolKind.Text, LabelId: 1, LinePoints: path, LineSpacing: 256)
+        {
+            Glyphs = [new(1, 8, 12, -12, 0), new(2, 8, 12, 0, 0), new(3, 8, 12, 12, 0)],
+            GlyphScale = 1.5,
+        };
+        VisibleTile tile = new(new(4, 8, 8), 8, 0, 0, 256);
+        VectorTileSymbol[] expanded = [run.GetComponent(0), run.GetComponent(1), run.GetComponent(2)];
+        var expected = MapRenderer.ProjectVectorSymbols(expanded, tile, 256, 256, 20, 45);
+        Assert.HasCount(3, expected);
+        Assert.AreSequenceEqual(expected, MapRenderer.ProjectVectorSymbols([run], tile, 256, 256, 20, 45));
+    }
+
+    [TestMethod]
+    public async Task DensePointRunsWaitForEveryTextureAndExpandOnlyTheWinner()
+    {
+        using RenderingEventListener listener = new("VectorLabelTextureReadinessSummary",
+            "VectorLabelCollisionSummary", "VectorPointGlyphExpansion", "VectorLabelRenderBatch");
+        using MapRenderer renderer = new();
+        renderer.InitializeOffscreenForBenchmark(256, 256);
+        TileId id = new(4, 8, 8);
+        MapboxVectorTileBuilder builder = new();
+        for (int i = 0; i < 64; i++)
+            builder.AddPoint("labels", 2048 + i, 2048);
+        byte[] bytes = builder.Build();
+        var source = TestVectorTileSource.Create(id, bytes, """
+            {"version":8,"layers":[{"type":"symbol","source-layer":"labels",
+              "layout":{"text-field":"AAAAB","text-font":["TestFont"],"text-size":24},
+              "paint":{"text-color":"#000000"}}]}
+            """, "{}", [0, 0, 0, 0], 1, 1);
+        source.AddGlyphs("TestFont", TestGlyph.RectangleSdf('A'), TestGlyph.RectangleSdf('B'));
+        var features = VectorTileDecoder.Decode(bytes);
+        var textures = await source.StyleAssets.PrepareTexturesAsync(features, 4, CancellationToken.None);
+        long lastGlyph = source.StyleAssets.ResolveSymbols(features, 4).Symbols[0].GetComponent(4).TextureId;
+        var center = source.TileCenter;
+        renderer.SetLayerRenderPlan([new(LayerRenderKind.VectorPoints, 0, 1, true, 1,
+            TimeSpan.Zero, 0, 24, 0, 256)]);
+        renderer.SetCameraTargetImmediately(center.Longitude, center.Latitude, 4, 256, 256);
+        renderer.ActivateRasterTileSet(1, 1, 1,
+            MapCamera.CreateScene(center.Longitude, center.Latitude, 4, 4, 256, 256),
+            tile => tile == id, RasterSourceKind.Custom, LayerRenderKind.VectorPoints, false);
+        renderer.AddVectorTileForBenchmark(new(1, id), features, source.StyleAssets);
+        renderer.AddVectorTexturesForBenchmark(textures.Where(t => t.TextureId != lastGlyph).ToArray());
+        Assert.AreEqual(0, DarkPixels(renderer.CaptureOffscreenFrameForBenchmark()));
+        Assert.AreEqual(320, listener.Events("VectorLabelTextureReadinessSummary")[^1].Payload[2]);
+        Assert.AreSequenceEqual(new object?[] { 64, 320, 0 }, listener.Events("VectorPointGlyphExpansion")[^1].Payload);
+
+        renderer.AddVectorTexturesForBenchmark(textures.Where(t => t.TextureId == lastGlyph).ToArray());
+        Assert.IsGreaterThan(0, DarkPixels(renderer.CaptureOffscreenFrameForBenchmark()));
+        Assert.AreSequenceEqual(new object?[] { 64, 320, 5 }, listener.Events("VectorPointGlyphExpansion")[^1].Payload);
+        Assert.AreEqual(315, listener.Events("VectorLabelCollisionSummary")[^1].Payload[4]);
+        Assert.AreEqual(5, listener.Events("VectorLabelRenderBatch")[^1].Payload[2]);
+    }
+
+    [TestMethod]
     public async Task RenderedPointLabelKeepsWholeGroupAtViewportEdge()
     {
         using RenderingEventListener listener = new(

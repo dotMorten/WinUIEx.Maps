@@ -21,7 +21,7 @@ public sealed class VectorMemoryOwnershipTests
         source.AddGlyphs("Test", TestGlyph.RectangleSdf('A'));
         var first = entry.GetSymbols(14, 1);
         Assert.AreEqual(0, first.UnavailableGlyphCount);
-        Assert.HasCount(4, first.Symbols);
+        Assert.AreEqual(4, Assert.ContainsSingle(first.Symbols).ComponentCount);
         Assert.IsGreaterThan(2 * entry.SymbolPayloadBytes, entry.ByteSize - initial,
             "Both published symbols and the retained original glyph layout must be charged.");
         long resolved = entry.ByteSize;

@@ -28,6 +28,40 @@ public sealed class NativeGeometryBufferTests
     }
 
     [TestMethod]
+    public void CoveragePromotesOnlyTheCurrentChunkWithoutLosingSolidVertices()
+    {
+        using MapRenderer.NativeGeometryBuffer buffer = new();
+        for (int i = 0; i < 65_538; i++)
+            buffer.Add(new(i, -i));
+        Assert.IsLessThan(550 * 1024L, buffer.ByteSize);
+        MapScreenPoint edge = new(1, 2) { Coverage = new(-1, 1) };
+        buffer.Add(edge);
+        Assert.IsLessThan(550 * 1024L, buffer.ByteSize);
+        var points = buffer.ToArray();
+        for (int i = 0; i < 65_538; i++)
+            Assert.AreEqual(new MapScreenPoint(i, -i), points[i]);
+        Assert.AreEqual(edge, points[^1]);
+    }
+
+    [TestMethod]
+    public void CompletedTrianglesKeepCoverageInUploadSizedScratch()
+    {
+        using MapRenderer.NativeGeometryBuffer buffer = new();
+        MapScreenPoint[] triangle =
+        [
+            new(0.25, 0.5) { Coverage = new(-1, 1) },
+            new(10, 1) { Coverage = new(1, 1) },
+            new(7, 12),
+        ];
+        for (int i = 0; i < 21845; i++)
+            foreach (var point in triangle)
+                buffer.Add(point);
+
+        Assert.IsLessThan(800 * 1024L, buffer.ByteSize);
+        Assert.AreSequenceEqual(triangle, buffer.ToArray()[^3..]);
+    }
+
+    [TestMethod]
     public void DisposeImmediatelyReleasesChunksAndRejectsReuse()
     {
         MapRenderer.NativeGeometryBuffer buffer = new();

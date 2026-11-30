@@ -46,6 +46,7 @@ internal sealed partial class MapRenderer : DirectXRenderer
     private IntPtr _geometryVertexShaderPointer;
     private IntPtr _pixelShaderPointer;
     private IntPtr _iconPixelShaderPointer;
+    private IntPtr _mapIconPixelShaderPointer;
     private IntPtr _glyphPixelShaderPointer;
     private IntPtr _geometryPixelShaderPointer;
     private IntPtr _inputLayoutPointer;
@@ -97,6 +98,7 @@ internal sealed partial class MapRenderer : DirectXRenderer
         _geometryVertexShaderPointer != IntPtr.Zero &&
         _pixelShaderPointer != IntPtr.Zero &&
         _iconPixelShaderPointer != IntPtr.Zero &&
+        _mapIconPixelShaderPointer != IntPtr.Zero &&
         _glyphPixelShaderPointer != IntPtr.Zero &&
         _geometryPixelShaderPointer != IntPtr.Zero &&
         _inputLayoutPointer != IntPtr.Zero &&
@@ -178,6 +180,7 @@ internal sealed partial class MapRenderer : DirectXRenderer
         ReleasePointer(ref _geometryInputLayoutPointer);
         ReleasePointer(ref _pixelShaderPointer);
         ReleasePointer(ref _iconPixelShaderPointer);
+        ReleasePointer(ref _mapIconPixelShaderPointer);
         ReleasePointer(ref _glyphPixelShaderPointer);
         ReleasePointer(ref _geometryPixelShaderPointer);
         ReleasePointer(ref _vertexShaderPointer);
@@ -198,6 +201,7 @@ internal sealed partial class MapRenderer : DirectXRenderer
             "vs_4_0");
         IntPtr pixelBlob = CompileShader(MapShaders.Pixel, "main", "ps_4_0");
         IntPtr iconPixelBlob = CompileShader(MapShaders.IconPixel, "main", "ps_4_0");
+        IntPtr mapIconPixelBlob = CompileShader(MapShaders.MapIconPixel, "main", "ps_4_0");
         IntPtr glyphPixelBlob = CompileShader(_glyphShaderPrototype ?? MapShaders.GlyphPixel, "main", "ps_4_0");
         IntPtr geometryPixelBlob = CompileShader(
             MapShaders.GeometryPixel,
@@ -235,6 +239,12 @@ internal sealed partial class MapRenderer : DirectXRenderer
                 GetBlobBufferSize(iconPixelBlob),
                 15,
                 "Failed to create the MapIcon pixel shader.");
+            _mapIconPixelShaderPointer = CreateShader(
+                DevicePointer,
+                (void*)GetBlobBufferPointer(mapIconPixelBlob),
+                GetBlobBufferSize(mapIconPixelBlob),
+                15,
+                "Failed to create the multi-texture MapIcon pixel shader.");
             _glyphPixelShaderPointer = CreateShader(
                 DevicePointer,
                 (void*)GetBlobBufferPointer(glyphPixelBlob),
@@ -316,6 +326,9 @@ internal sealed partial class MapRenderer : DirectXRenderer
                 }
 
                 D3D11_INPUT_ELEMENT_DESC[] geometryElements = [elements[0], elements[1]];
+                geometryElements[1].Format = DXGI_FORMAT.DXGI_FORMAT_R16G16_FLOAT;
+                geometryElements[1].InputSlot = 1;
+                geometryElements[1].AlignedByteOffset = 0;
                 fixed (D3D11_INPUT_ELEMENT_DESC* geometryElement = geometryElements)
                 {
                     _geometryInputLayoutPointer = CreateInputLayout(
@@ -332,6 +345,7 @@ internal sealed partial class MapRenderer : DirectXRenderer
             ReleasePointer(ref geometryPixelBlob);
             ReleasePointer(ref glyphPixelBlob);
             ReleasePointer(ref iconPixelBlob);
+            ReleasePointer(ref mapIconPixelBlob);
             ReleasePointer(ref pixelBlob);
             ReleasePointer(ref geometryVertexBlob);
             ReleasePointer(ref iconVertexBlob);
@@ -375,7 +389,7 @@ internal sealed partial class MapRenderer : DirectXRenderer
         };
         D3D11_BUFFER_DESC geometryVertexDescription = new()
         {
-            ByteWidth = (uint)(GeometryVertexCapacity * Marshal.SizeOf<GeometryVertex>()),
+            ByteWidth = (uint)GeometryStreamBytes,
             Usage = D3D11_USAGE.D3D11_USAGE_DYNAMIC,
             BindFlags = D3D11_BIND_FLAG.D3D11_BIND_VERTEX_BUFFER,
             CPUAccessFlags = D3D11_CPU_ACCESS_FLAG.D3D11_CPU_ACCESS_WRITE,

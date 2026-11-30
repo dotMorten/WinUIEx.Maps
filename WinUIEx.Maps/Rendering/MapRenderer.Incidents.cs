@@ -15,7 +15,9 @@ internal sealed partial class MapRenderer
             if (!layer.IsVisible || layer.Opacity <= 0 ||
                 _displayZoom < layer.MinZoom || _displayZoom >= layer.MaxZoom)
                 return false;
-            MapScene activeScene = CreateCurrentRasterScene(state.Scene.TileZoom);
+            MapScene? activeScene = CanEnumerateRasterScene(_displayZoom, state.Scene.TileZoom)
+                ? CreateCurrentRasterScene(state.Scene.TileZoom)
+                : null;
             double bestDistance = double.PositiveInfinity;
             bool bestIsPoint = false;
             foreach ((RasterTileKey key, VectorTileCacheEntry tile) in _vectorTiles)

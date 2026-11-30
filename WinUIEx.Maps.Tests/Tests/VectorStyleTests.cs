@@ -1637,7 +1637,8 @@ public sealed class VectorStyleTests
         Assert.AreEqual(0, resolution.EvaluationFailureCount);
         Assert.AreEqual(0, resolution.UnavailableGlyphCount);
         Assert.AreEqual(2, resolution.ResolvedGlyphCount);
-        Assert.HasCount(2, resolution.Symbols.Where(symbol => symbol.Kind == VectorSymbolKind.Text));
+        Assert.AreEqual(2, resolution.Symbols.Where(symbol => symbol.Kind == VectorSymbolKind.Text)
+            .Sum(symbol => symbol.ComponentCount));
         Assert.HasCount(hasIcon ? 1 : 0,
             resolution.Symbols.Where(symbol => symbol.Kind == VectorSymbolKind.Icon));
     }
@@ -1692,9 +1693,7 @@ public sealed class VectorStyleTests
                 10,
                 CancellationToken.None);
         VectorSymbolResolution resolution = assets.ResolveSymbols(features, 10);
-        VectorTileSymbol[] glyphs =
-            resolution.Symbols.Where(symbol => symbol.Kind == VectorSymbolKind.Text)
-                .ToArray();
+        VectorTileSymbol[] glyphs = ExpandGlyphs(resolution);
 
         Assert.HasCount(2, textures);
         Assert.HasCount(2, glyphs);
@@ -1800,10 +1799,7 @@ public sealed class VectorStyleTests
             CreateFeatures(),
             10,
             CancellationToken.None);
-        VectorTileSymbol[] glyphs = assets.ResolveSymbols(
-                CreateFeatures(),
-                10)
-            .Symbols;
+        VectorTileSymbol[] glyphs = ExpandGlyphs(assets.ResolveSymbols(CreateFeatures(), 10));
 
         Assert.HasCount(2, glyphs);
         double firstTop = glyphs[0].OffsetY - (glyphs[0].Height / 2);
@@ -1853,10 +1849,8 @@ public sealed class VectorStyleTests
             features,
             10,
             CancellationToken.None);
-        VectorTileSymbol[] normal =
-            assets.ResolveSymbols(features, 10, 1).Symbols;
-        VectorTileSymbol[] scaled =
-            assets.ResolveSymbols(features, 10, 2).Symbols;
+        VectorTileSymbol[] normal = ExpandGlyphs(assets.ResolveSymbols(features, 10, 1));
+        VectorTileSymbol[] scaled = ExpandGlyphs(assets.ResolveSymbols(features, 10, 2));
 
         Assert.HasCount(2, normal);
         Assert.HasCount(2, scaled);
@@ -2689,10 +2683,7 @@ public sealed class VectorStyleTests
                     7),
             }));
 
-        VectorTileSymbol[] glyphs = assets.ResolveSymbols(
-            CreateFeatures(),
-            10).Symbols.Where(symbol =>
-                symbol.Kind == VectorSymbolKind.Text).ToArray();
+        VectorTileSymbol[] glyphs = ExpandGlyphs(assets.ResolveSymbols(CreateFeatures(), 10));
 
         Assert.HasCount(3, glyphs);
         double[] rows = glyphs.Select(glyph => glyph.OffsetY)
@@ -3299,6 +3290,11 @@ public sealed class VectorStyleTests
                 cache,
                 family == "symbol" ? [zoom, textScaleFactor] : [zoom, false, double.PositiveInfinity])!;
     }
+
+    private static VectorTileSymbol[] ExpandGlyphs(VectorSymbolResolution resolution) =>
+        resolution.Symbols.Where(symbol => symbol.Kind == VectorSymbolKind.Text)
+            .SelectMany(symbol => Enumerable.Range(0, symbol.ComponentCount).Select(symbol.GetComponent))
+            .ToArray();
 
     private static int GetResolvedItemCount(object resolution) => resolution switch
     {

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Numerics;
-using System.Runtime.InteropServices;
 using WinUIEx.Maps.Rendering.Diagnostics;
 using static WinUIEx.Maps.Rendering.DirectXInterop;
 
@@ -31,10 +30,24 @@ internal sealed partial class MapRenderer
         scene.ViewportHeight, scene.Heading, scene.Pitch, MapCamera.LabelCollisionMargin,
         includeElevatedGeometry: true);
 
+    private MapCamera.TileBounds GetExtrusionMeshBounds(VectorStyleAssets assets, int tileZoom)
+    {
+        // Label overscan is not building coverage. Keep a small pan reserve and the
+        // camera footprint for tall buildings. Translated styles retain the full request area.
+        double zoom = assets.GetStyleZoom(_displayZoom);
+        foreach (var layer in assets.ExtrusionLayers)
+        {
+            if (layer.EvaluateVisibility(zoom) == VectorStyleVisibilityResult.Visible &&
+                layer.TryEvaluateLayer(zoom, out var paint) && (paint.TranslateX != 0 || paint.TranslateY != 0))
+                return MapCamera.GetTileBounds(_scene!, tileZoom, MapCamera.LabelCollisionMargin, true);
+        }
+        return MapCamera.GetTileBounds(_scene!, tileZoom, 32, true);
+    }
+
     internal long ExtrusionResourceBytesForTest => _extrusions?.Resources?.ByteSize ?? 0;
     internal long ExtrusionMeshBytesForTest =>
-        _extrusions?.Frames.Values.Sum(frame =>
-            frame.Batches.Select(batch => batch.Buffer).Distinct().Sum(buffer => buffer.ByteSize)) ?? 0;
+        _extrusions?.Frames.Values.Sum(frame => frame.Meshes.Values.Sum(
+            mesh => mesh.Parts.Sum(part => part.Buffer.ByteSize))) ?? 0;
 
     private sealed class ExtrusionState : IDisposable
     {
@@ -50,29 +63,41 @@ internal sealed partial class MapRenderer
         }
     }
 
-    private sealed record ExtrusionBatch(VisibleTile Tile, int Order, long TextureId,
-        double PatternWidth, double PatternHeight, ExtrusionMeshBuffer Buffer)
-    {
-        internal ReliefRectangle Clip { get; init; } = new(0, 0, 1, 1);
-    }
-    private sealed record ExtrusionFrame(
-        VectorGeometryPreparationKey Key, VectorStyleAssets Assets, ExtrusionBatch[] Batches, int Failures) : IDisposable
+    private sealed record ExtrusionPart(int Order, long TextureId,
+        double PatternWidth, double PatternHeight, ExtrusionMeshBuffer Buffer);
+
+    private sealed record ExtrusionTileMesh(object Identity, ExtrusionPart[] Parts, int Failures) : IDisposable
     {
         public void Dispose()
         {
-            foreach (var buffer in Batches.Select(batch => batch.Buffer).Distinct())
-                buffer.Dispose();
+            foreach (var part in Parts)
+                part.Buffer.Dispose();
         }
     }
 
-    private static ExtrusionBatch[] BuildExtrusionBatches(
+    private readonly record struct ExtrusionBatch(
+        VectorTileInstanceKey Instance, ExtrusionPart Part, ReliefRectangle Clip);
+
+    private sealed record ExtrusionFrame(
+        VectorGeometryPreparationKey Key, VectorStyleAssets Assets, int TileSize,
+        Dictionary<TileId, ExtrusionTileMesh> Meshes, ExtrusionBatch[] Batches, int Failures) : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var mesh in Meshes.Values)
+                mesh.Dispose();
+        }
+    }
+
+    private static Dictionary<TileId, ExtrusionTileMesh> BuildExtrusionMeshes(
         VectorGeometryPreparationInput input, CancellationToken cancellationToken)
     {
-        List<ExtrusionBatch> result = [];
+        Dictionary<TileId, ExtrusionTileMesh> result = [];
         try
         {
             foreach (var tile in input.ExtrusionTiles!)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 Dictionary<(int Order, long Texture, double Width, double Height), ExtrusionMeshBuffer> buffers = [];
                 try
                 {
@@ -83,15 +108,15 @@ internal sealed partial class MapRenderer
                             extrusion.Paint.PatternWidth, extrusion.Paint.PatternHeight);
                         if (!buffers.TryGetValue(key, out var buffer))
                             buffers.Add(key, buffer = new());
-                        VectorExtrusionGeometry.Append(tile.Tile.Id, extrusion, buffer, cancellationToken, input.Layer.TileSize);
+                        VectorExtrusionGeometry.Append(tile.Id, extrusion, buffer, cancellationToken, input.Layer.TileSize);
                     }
                     foreach (var pair in buffers)
                     {
-                        pair.Value.Upload(input.DevicePointer, cancellationToken);
+                        pair.Value.Upload(input.DevicePointer, pair.Key.Texture != 0, cancellationToken);
                     }
-                    foreach (var pair in buffers)
-                        result.Add(new(tile.Tile, pair.Key.Order, pair.Key.Texture,
-                            pair.Key.Width, pair.Key.Height, pair.Value));
+                    var parts = buffers.Select(pair => new ExtrusionPart(pair.Key.Order, pair.Key.Texture,
+                        pair.Key.Width, pair.Key.Height, pair.Value)).ToArray();
+                    result.Add(tile.Id, new(tile.Identity, parts, tile.Resolution.EvaluationFailures));
                     buffers.Clear();
                 }
                 finally
@@ -100,80 +125,151 @@ internal sealed partial class MapRenderer
                         buffer.Dispose();
                 }
             }
-            return result.ToArray();
+            return result;
         }
         catch
         {
-            foreach (var batch in result)
-                batch.Buffer.Dispose();
+            foreach (var mesh in result.Values)
+                mesh.Dispose();
             throw;
         }
     }
 
+    private ExtrusionFrame? GetReusableExtrusionFrame(LayerRenderSnapshot layer, RasterLayerState state) =>
+        _extrusions is not null && _extrusions.Frames.TryGetValue(layer.RuntimeId, out var frame) &&
+        frame.Key.Generation == state.Generation && frame.Key.DeviceEpoch == _deviceEpoch &&
+        frame.TileSize == layer.TileSize && frame.Assets == state.VectorStyleAssets &&
+        frame.Assets.CanReuseExtrusions(frame.Key.Zoom, _displayZoom) ? frame : null;
+
     private void AcceptExtrusionFrame(LayerRenderSnapshot layer, RasterLayerState state, PreparedVectorGeometryFrame prepared)
     {
-        if (prepared.ExtrusionBatches is not { } batches)
+        if (prepared.ExtrusionMeshes is not { } built)
             return;
-        _extrusions ??= new();
-        if (_extrusions.Frames.Remove(layer.RuntimeId, out var previous))
+        var reusable = GetReusableExtrusionFrame(layer, state);
+        Dictionary<TileId, ExtrusionTileMesh> meshes = new(prepared.IncludedTiles.Count);
+        List<ExtrusionBatch> batches = new(prepared.IncludedTiles.Count);
+        int failures = 0;
+        // The worker owns only newly uploaded meshes. Borrow previous buffers only here,
+        // under the render lock, after checking that their tile content is still current.
+        HashSet<VectorTileInstanceKey> included = [];
+        foreach (var instance in prepared.IncludedTiles)
         {
-            List<ExtrusionBatch> retained = [.. batches];
-            if (previous.Key.Generation == state.Generation &&
-                state.VectorStyleAssets!.CanReuseExtrusions(previous.Key.Zoom, _displayZoom))
-            {
-                Dictionary<int, HashSet<(TileId Id, int WorldX)>> visibleByZoom = [];
-                foreach (var batch in previous.Batches)
-                {
-                    if (!visibleByZoom.TryGetValue(batch.Tile.Id.Zoom, out var visible))
-                    {
-                        visible = CreateExtrusionScene(CreateCurrentRasterScene(batch.Tile.Id.Zoom))
-                            .VisibleTiles.Select(tile => (tile.Id, tile.WorldX)).ToHashSet();
-                        visibleByZoom.Add(batch.Tile.Id.Zoom, visible);
-                    }
-                    if (!_vectorTiles.ContainsKey(new(layer.RuntimeId, batch.Tile.Id)) ||
-                        !visible.Contains((batch.Tile.Id, batch.Tile.WorldX)))
-                        continue;
-                    List<ReliefRectangle> uncovered = [batch.Clip];
-                    foreach (var tile in prepared.IncludedTiles)
-                    {
-                        double factor = Math.Pow(2, batch.Tile.Id.Zoom - tile.Tile.Id.Zoom);
-                        ReliefRectangle replacement = new(
-                            tile.WorldX * factor - batch.Tile.WorldX,
-                            tile.Tile.Id.Y * factor - batch.Tile.Id.Y,
-                            (tile.WorldX + 1) * factor - batch.Tile.WorldX,
-                            (tile.Tile.Id.Y + 1) * factor - batch.Tile.Id.Y);
-                        List<ReliefRectangle> next = [];
-                        foreach (var region in uncovered)
-                            region.Subtract(replacement, next);
-                        uncovered = next;
-                    }
-                    foreach (var region in uncovered)
-                        retained.Add(batch with { Clip = region });
-                }
-            }
-            var retainedBuffers = retained.Select(batch => batch.Buffer).ToHashSet();
-            foreach (var buffer in previous.Batches.Select(batch => batch.Buffer).Distinct())
-                if (!retainedBuffers.Contains(buffer))
-                    buffer.Dispose();
-            batches = retained.ToArray();
+            TileId id = instance.Tile.Id;
+            if (!prepared.Key.ExtrusionBounds.Contains(instance.WorldX, id.Y))
+                continue;
+            included.Add(instance);
+            if (!built.TryGetValue(id, out var mesh) &&
+                (reusable is null || !reusable.Meshes.TryGetValue(id, out mesh)))
+                return;
+            if (!_vectorTiles.TryGetValue(instance.Tile, out var tile) || mesh.Identity != tile.ExtrusionIdentity)
+                return;
+            meshes.TryAdd(id, mesh);
+            failures += mesh.Failures;
+            foreach (var part in mesh.Parts)
+                batches.Add(new(instance, part, new(0, 0, 1, 1)));
         }
-        _extrusions.Frames.Add(layer.RuntimeId, new(prepared.Key, state.VectorStyleAssets!, batches,
-            prepared.ExtrusionEvaluationFailures));
-        if (!_extrusions.Frames.Values.Any(frame => frame.Batches.Any(batch => batch.Buffer.Count != 0)))
+        int reusedCount = meshes.Count - built.Count;
+        int activeBatches = batches.Count;
+        if (reusable is not null)
+            RetainExtrusionFallback(reusable, included, meshes, batches);
+
+        _extrusions ??= new();
+        _extrusions.Frames.TryGetValue(layer.RuntimeId, out var previous);
+        _extrusions.Frames[layer.RuntimeId] = new(prepared.Key, state.VectorStyleAssets!, layer.TileSize,
+            meshes, batches.ToArray(), failures);
+        prepared.ExtrusionMeshes = null;
+        if (previous is not null)
+        {
+            foreach (var (id, mesh) in previous.Meshes)
+                if (!meshes.TryGetValue(id, out var current) || !ReferenceEquals(current, mesh))
+                    mesh.Dispose();
+        }
+        MapControlEventSource.Log.VectorExtrusionMeshReuse(built.Count, reusedCount, batches.Count - activeBatches);
+        if (!_extrusions.Frames.Values.Any(frame => frame.Batches.Any(batch => batch.Part.Buffer.Count != 0)))
         {
             _extrusions.Resources?.Dispose();
             _extrusions.Resources = null;
         }
-        if (prepared.ExtrusionEvaluationFailures != 0)
-            MapControlEventSource.Log.VectorExtrusionRenderBatch(0, 0, prepared.ExtrusionEvaluationFailures, 0, 0);
-        prepared.ExtrusionBatches = null;
+        if (failures != 0)
+            MapControlEventSource.Log.VectorExtrusionRenderBatch(0, 0, failures, 0, 0);
+    }
+
+    private void RetainExtrusionFallback(ExtrusionFrame previous, HashSet<VectorTileInstanceKey> included,
+        Dictionary<TileId, ExtrusionTileMesh> meshes, List<ExtrusionBatch> batches)
+    {
+        // All incoming instances belong to one source level. Same-level and ancestor
+        // replacements are exact lookups; only a partially covered parent needs clipping.
+        int zoom = included.Count == 0 ? -1 : included.First().Tile.Id.Zoom;
+        Dictionary<int, MapCamera.TileBounds> bounds = [];
+        Dictionary<int, Dictionary<(int X, int Y), List<ReliefRectangle>>> descendants = [];
+        List<ReliefRectangle> uncovered = [], next = [];
+        foreach (var batch in previous.Batches)
+        {
+            var instance = batch.Instance;
+            TileId id = instance.Tile.Id;
+            if (included.Contains(instance))
+                continue;
+            if (!bounds.TryGetValue(id.Zoom, out var visible))
+            {
+                visible = GetExtrusionMeshBounds(previous.Assets, id.Zoom);
+                bounds.Add(id.Zoom, visible);
+            }
+            if (!visible.Contains(instance.WorldX, id.Y) ||
+                !_vectorTiles.TryGetValue(instance.Tile, out var tile) ||
+                previous.Meshes[id].Identity != tile.ExtrusionIdentity)
+                continue;
+
+            uncovered.Clear();
+            uncovered.Add(batch.Clip);
+            if (zoom >= 0 && id.Zoom > zoom)
+            {
+                int shift = id.Zoom - zoom;
+                TileId parent = new(zoom, id.X >> shift, id.Y >> shift);
+                if (included.Contains(new(new(instance.Tile.SourceId, parent), instance.WorldX >> shift)))
+                    continue;
+            }
+            else if (id.Zoom < zoom)
+            {
+                if (!descendants.TryGetValue(id.Zoom, out var byParent))
+                {
+                    byParent = [];
+                    descendants.Add(id.Zoom, byParent);
+                    int shift = zoom - id.Zoom;
+                    double size = 1d / (1 << shift);
+                    foreach (var child in included)
+                    {
+                        int x = child.WorldX >> shift, y = child.Tile.Id.Y >> shift;
+                        if (!byParent.TryGetValue((x, y), out var regions))
+                            byParent.Add((x, y), regions = []);
+                        double left = child.WorldX * size - x, top = child.Tile.Id.Y * size - y;
+                        regions.Add(new(left, top, left + size, top + size));
+                    }
+                }
+                if (byParent.TryGetValue((instance.WorldX, id.Y), out var replacements))
+                {
+                    foreach (var replacement in replacements)
+                    {
+                        next.Clear();
+                        foreach (var region in uncovered)
+                            region.Subtract(replacement, next);
+                        (uncovered, next) = (next, uncovered);
+                        if (uncovered.Count == 0)
+                            break;
+                    }
+                }
+            }
+            foreach (var region in uncovered)
+            {
+                meshes.TryAdd(id, previous.Meshes[id]);
+                batches.Add(batch with { Clip = region });
+            }
+        }
     }
 
     private bool NeedsExtrusionFrame(LayerRenderSnapshot layer, RasterLayerState state) =>
-        _extrusions is null || !_extrusions.Frames.TryGetValue(layer.RuntimeId, out var frame) ||
+        GetReusableExtrusionFrame(layer, state) is not { } frame ||
         frame.Key.VectorTileVersion != _vectorTileVersion || frame.Key.SceneVersion != state.SceneVersion ||
-        frame.Key.Generation != state.Generation ||
-        !state.VectorStyleAssets!.CanReuseExtrusions(frame.Key.Zoom, _displayZoom);
+        frame.Key.ExtrusionBounds != GetExtrusionMeshBounds(frame.Assets, state.Scene!.TileZoom);
 
     private bool DrawVectorExtrudedLayer(IntPtr context, LayerRenderSnapshot layer, RasterLayerState state)
     {
@@ -236,8 +332,8 @@ internal sealed partial class MapRenderer
     private unsafe void DrawExtrusionStyle(IntPtr context, LayerRenderSnapshot layer,
         ExtrusionFrame frame, VectorExtrusionStyleLayer style, VectorExtrusionLayerPaint paint)
     {
-        if (!frame.Batches.Any(batch => batch.Order == style.Order && batch.Buffer.Count != 0 &&
-            (batch.TextureId == 0 || _iconTextures.ContainsKey(batch.TextureId))))
+        if (!frame.Batches.Any(batch => batch.Part.Order == style.Order && batch.Part.Buffer.Count != 0 &&
+            (batch.Part.TextureId == 0 || _iconTextures.ContainsKey(batch.Part.TextureId))))
             return;
         if (frame.Assets.ExtrusionLight is not { } light ||
             !light.TryEvaluate(frame.Assets.GetStyleZoom(_displayZoom), _displayHeading, out var direction, out var tint))
@@ -265,7 +361,7 @@ internal sealed partial class MapRenderer
             SetBlendState(context, resources.BlendState);
             SetInputLayout(context, resources.Layout);
             SetVertexShader(context, resources.VertexShader, resources.Constants);
-            foreach (var batch in frame.Batches)
+            foreach (var (instance, batch, clip) in frame.Batches)
             {
                 if (batch.Order != style.Order || batch.Buffer.Count == 0)
                     continue;
@@ -277,20 +373,21 @@ internal sealed partial class MapRenderer
                     texture.MarkUsed();
                     view = texture.ViewPointer;
                 }
-                double size = worldSize / Math.Pow(2, batch.Tile.Id.Zoom);
+                double size = worldSize / Math.Pow(2, instance.Tile.Id.Zoom);
                 ExtrusionConstants constants = new(
-                    new((float)(batch.Tile.WorldX * size - centerX + tx),
-                        (float)(batch.Tile.Id.Y * size - centerY + ty), (float)size, 0),
+                    new((float)(instance.WorldX * size - centerX + tx),
+                        (float)(instance.Tile.Id.Y * size - centerY + ty), (float)size, 0),
                     new((float)(2 / _viewportWidth), (float)(-2 / _viewportHeight),
                         (float)MapCamera.GetPerspectiveDistance(_viewportHeight), 0),
                     new((float)Math.Cos(heading), (float)Math.Sin(heading), (float)Math.Cos(pitch), (float)Math.Sin(pitch)),
                     direction, tint, new(batch.TextureId != 0 ? 1 : 0, paint.VerticalGradient ? 1 : 0, 0, 0),
-                    new((float)batch.Clip.Left, (float)batch.Clip.Top, (float)batch.Clip.Right, (float)batch.Clip.Bottom),
+                    new((float)clip.Left, (float)clip.Top, (float)clip.Right, (float)clip.Bottom),
                     new((float)(size / layer.TileSize),
-                        batch.PatternWidth > 0 ? (float)(batch.Tile.WorldX * size % batch.PatternWidth / batch.PatternWidth) : 0,
-                        batch.PatternHeight > 0 ? (float)(batch.Tile.Id.Y * size % batch.PatternHeight / batch.PatternHeight) : 0, 0));
+                        batch.PatternWidth > 0 ? (float)(instance.WorldX * size % batch.PatternWidth / batch.PatternWidth) : 0,
+                        batch.PatternHeight > 0 ? (float)(instance.Tile.Id.Y * size % batch.PatternHeight / batch.PatternHeight) : 0, 0));
                 UpdateSubresource(context, resources.Constants, &constants);
-                SetVertexBuffer(context, batch.Buffer.Pointer, (uint)sizeof(VectorExtrusionVertex));
+                SetVertexBuffers(context, batch.Buffer.Pointer, batch.Buffer.VertexStride,
+                    batch.Buffer.Pointer, batch.Buffer.PaintStride, batch.Buffer.PaintOffset);
                 SetPixelShader(context, resources.PixelShader, view, _patternSamplerPointer, resources.Constants);
                 DrawVertices(context, (uint)batch.Buffer.Count);
                 triangles += batch.Buffer.Count / 3;
@@ -299,6 +396,7 @@ internal sealed partial class MapRenderer
         }
         finally
         {
+            SetVertexBuffers(context, _vertexBufferPointer, (uint)sizeof(TileVertex), IntPtr.Zero, 0);
             SetDepthState(context, IntPtr.Zero);
             SetRenderTarget(context, RenderTargetPointer);
             SetPixelShader(context, _iconPixelShaderPointer, IntPtr.Zero, _samplerPointer, _constantBufferPointer);
@@ -310,7 +408,6 @@ internal sealed partial class MapRenderer
         UpdateSubresource(context, _constantBufferPointer, &composite);
         SetBlendState(context, _premultipliedBlendStatePointer);
         SetInputLayout(context, _inputLayoutPointer);
-        SetVertexBuffer(context, _vertexBufferPointer, (uint)Marshal.SizeOf<TileVertex>());
         SetIndexBuffer(context, _indexBufferPointer);
         SetVertexShader(context, _vertexShaderPointer, _constantBufferPointer);
         SetPixelShader(context, _iconPixelShaderPointer, resources.View, _samplerPointer, _constantBufferPointer);

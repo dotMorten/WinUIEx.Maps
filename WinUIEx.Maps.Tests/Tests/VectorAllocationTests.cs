@@ -19,6 +19,37 @@ public sealed class VectorAllocationTests
         """;
 
     [TestMethod]
+    public void ZoomOutUnderVectorPressureProtectsResidentKeysWithoutBuildingTheOldGrid()
+    {
+        using MapRenderer renderer = new();
+        renderer.InitializeOffscreenForBenchmark(1024, 768);
+        renderer.SetLayerRenderPlan([new(LayerRenderKind.VectorPoints, 0, 1, true, 1, TimeSpan.Zero, 0, 24, 0, 256)]);
+        var source = MapCamera.CreateScene(179.99, 30, 14, 14, 1024, 768, 0, 60);
+        renderer.ActivateRasterTileSet(1, 1, 1, source, _ => true,
+            RasterSourceKind.Custom, LayerRenderKind.VectorPoints, false);
+        var assets = VectorStyleAssets.CreateForTest(MapStyle.Road,
+            """{"version":8,"layers":[]}"""u8.ToArray(), "{}"u8.ToArray(), [0, 0, 0, 0], 1, 1);
+        // Charge each key for 1 MiB of decoded geometry, with no matching draw layer.
+        var features = new VectorTileFeatureCollection([
+            new("unused", VectorTileGeometryType.LineString, [], [], [new(new VectorTilePoint[65536])], [])]);
+        foreach (var id in source.RequiredTiles.Take(33))
+            renderer.AddVectorTileForBenchmark(new(1, id), features, assets);
+        renderer.AddVectorTileForBenchmark(new(1, new(14, 0, 0)), features, assets);
+
+        using RenderingEventListener events = new("VectorCacheProtection");
+        renderer.SetCameraTargetImmediately(179.99, 30, 10, 1024, 768, 0, 60);
+        renderer.RenderOffscreenFrameForBenchmark();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        renderer.RenderOffscreenFrameForBenchmark();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        var protection = events.Events("VectorCacheProtection");
+        Assert.HasCount(2, protection);
+        Assert.AreSequenceEqual(new object?[] { 34, 33, 1 }, protection[0].Payload);
+        Assert.AreSequenceEqual(new object?[] { 33, 33, 1 }, protection[1].Payload);
+        Assert.IsLessThan(1024 * 1024L, allocated, "Trimming must scale with resident keys, not the z14 grid.");
+    }
+
+    [TestMethod]
     public void ZoomingReusesUnchangedTextLayersWithoutChangingSymbols()
     {
         var (assets, features) = CreateMixedTextLayers();
@@ -44,8 +75,13 @@ public sealed class VectorAllocationTests
         Assert.HasCount(expected.Length, actual);
         for (int i = 0; i < expected.Length; i++)
         {
-            var e = expected[i];
-            var a = actual[i];
+            Assert.AreEqual(expected[i].ComponentCount, actual[i].ComponentCount);
+            for (int j = 0; j < expected[i].ComponentCount; j++)
+                Compare(expected[i].GetComponent(j), actual[i].GetComponent(j));
+        }
+
+        static void Compare(VectorTileSymbol e, VectorTileSymbol a)
+        {
             Assert.AreEqual(e.Width, a.Width, 1e-10);
             Assert.AreEqual(e.Height, a.Height, 1e-10);
             Assert.AreEqual(e.OffsetX, a.OffsetX, 1e-10);
@@ -53,7 +89,7 @@ public sealed class VectorAllocationTests
             Assert.AreEqual(e.Paint.HaloOffset, a.Paint.HaloOffset, 1e-10);
             Assert.AreEqual(e.Paint.HaloBlur, a.Paint.HaloBlur, 1e-10);
             Assert.AreEqual(e with { Width = a.Width, Height = a.Height, OffsetX = a.OffsetX,
-                OffsetY = a.OffsetY, Paint = e.Paint with { HaloOffset = a.Paint.HaloOffset, HaloBlur = a.Paint.HaloBlur } }, a);
+                OffsetY = a.OffsetY, HaloOffset = a.HaloOffset, HaloBlur = a.HaloBlur }, a);
         }
     }
 
@@ -118,8 +154,9 @@ public sealed class VectorAllocationTests
         {
             double zoom = 10 + i / 7d;
             var expected = source.StyleAssets.ResolveSymbols(features, zoom);
-            Assert.HasCount(3, expected.Symbols);
-            Assert.AreEqual(expected.Symbols[0].OffsetY, expected.Symbols[2].OffsetY, 1e-10,
+            var run = Assert.ContainsSingle(expected.Symbols);
+            Assert.AreEqual(3, run.ComponentCount);
+            Assert.AreEqual(run.GetComponent(0).OffsetY, run.GetComponent(2).OffsetY, 1e-10,
                 "An exact em-width fit must stay on one line at every fractional zoom.");
             AssertSameSymbols(expected.Symbols,
                 source.StyleAssets.ResolveSymbols(features, zoom, textCache: cache).Symbols);
@@ -199,6 +236,35 @@ public sealed class VectorAllocationTests
             Assert.AreEqual(1, actual.EvaluationFailureCount);
         }
         Assert.AreEqual(featureDependent ? 2 : 1, cache.BuildCount);
+    }
+
+    [TestMethod]
+    public void DenseLabelZoomKeepsOriginalLayoutAndAllocatesOnlyOneCompactResult()
+    {
+        MapboxVectorTileBuilder builder = new();
+        for (int i = 0; i < 256; i++)
+            builder.AddPoint("poi", i * 16, 2048);
+        byte[] bytes = builder.Build();
+        var source = TestVectorTileSource.Create(new(14, 4823, 6160), bytes, """
+            {"version":8,"layers":[{"type":"symbol","source-layer":"poi",
+              "layout":{"text-field":"AAAAAAAAAAAAAAAA","text-font":["Test"],
+                "text-size":["interpolate",["linear"],["zoom"],13,12,16,24]}}]}
+            """, "{}", [0, 0, 0, 0], 1, 1);
+        source.AddGlyphs("Test", TestGlyph.RectangleSdf('A'));
+        var features = VectorTileDecoder.Decode(bytes);
+        var tile = new MapRenderer.VectorTileCacheEntry(features, source.StyleAssets, 0);
+        long initial = tile.ByteSize;
+        var original = tile.GetSymbols(14, 1);
+        Assert.AreEqual(4096, original.ResolvedGlyphCount);
+        Assert.HasCount(256, original.Symbols);
+        Assert.IsLessThan(300 * 1024L, tile.ByteSize - initial);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var resized = tile.GetSymbols(14.5, 1);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.IsLessThan(32 * 1024L, allocated, "A zoom should rescale 256 runs, not copy 4096 glyphs.");
+        Assert.AreSame(original.Symbols[0].Glyphs, resized.Symbols[0].Glyphs);
+        AssertSameSymbols(source.StyleAssets.ResolveSymbols(features, 14.5).Symbols, resized.Symbols);
+        AssertSameSymbols(source.StyleAssets.ResolveSymbols(features, 14).Symbols, original.Symbols);
     }
 
     [TestMethod]
@@ -306,8 +372,8 @@ public sealed class VectorAllocationTests
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         TestContext.WriteLine($"Style: bytes={allocated}; ms={timer.Elapsed.TotalMilliseconds:F3}");
-        Assert.IsLessThan(2_200_000L, allocated,
-            "The compact-record baseline with a gradient closure allocated 2,462,520 bytes.");
+        Assert.IsLessThan(700_000L, allocated,
+            "Consecutive paths with the same paint should not duplicate the full style per path.");
     }
 
     [TestMethod]
@@ -332,7 +398,13 @@ public sealed class VectorAllocationTests
             MapCamera.CreateScene(center.Longitude, center.Latitude, id.Zoom, id.Zoom, 512, 256),
             _ => true, RasterSourceKind.Custom, LayerRenderKind.VectorPoints, false);
         renderer.AddVectorTileForBenchmark(new(1, id), features, source.StyleAssets);
-        renderer.RenderOffscreenFrameForBenchmark();
+        using (RenderingEventListener first = new("GeometryStreamUploadTiming", "VectorGeometryFrameCacheSummary"))
+        {
+            renderer.RenderOffscreenFrameForBenchmark();
+            Assert.IsTrue(first.Events("VectorGeometryFrameCacheSummary").Any(e => Convert.ToInt64(e.Payload[4]) > 0));
+            Assert.AreEqual(0, first.Events("GeometryStreamUploadTiming")[^1].Payload[2],
+                "A retained line frame must not first stream a duplicate of its vertices.");
+        }
         using ManualResetEventSlim started = new();
         using ManualResetEventSlim release = new();
         renderer.VectorGeometryPreparationStartingForTest = () =>

@@ -9,6 +9,9 @@ namespace WinUIEx.Maps.Rendering;
 internal readonly record struct VectorExtrusionVertex(
     Vector3 Position, Vector4 Normal, Vector4 Color, Vector2 Texture);
 
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct ExtrusionPosition(Vector3 Position, Vector4 Normal);
+
 internal static class VectorExtrusionGeometry
 {
     internal const double EarthCircumference = 40075016.68557849;
@@ -110,7 +113,11 @@ internal sealed unsafe class ExtrusionMeshBuffer : IDisposable
     private IntPtr _buffer;
     internal int Count { get; private set; }
     internal IntPtr Pointer => _buffer;
-    internal long ByteSize => (long)Count * sizeof(VectorExtrusionVertex);
+    internal uint VertexStride { get; private set; } = (uint)sizeof(VectorExtrusionVertex);
+    internal uint PaintStride { get; private set; } = (uint)sizeof(VectorExtrusionVertex);
+    internal uint PaintOffset { get; private set; } = (uint)sizeof(ExtrusionPosition);
+    internal long ByteSize => (long)Count * VertexStride +
+        (PaintStride == 0 && Count != 0 ? sizeof(Vector4) + sizeof(Vector2) : 0);
 
     internal void Add(VectorExtrusionVertex vertex)
     {
@@ -132,11 +139,13 @@ internal sealed unsafe class ExtrusionMeshBuffer : IDisposable
         _vertices[Count++] = vertex;
     }
 
-    internal void Upload(IntPtr device, CancellationToken cancellationToken)
+    internal void Upload(IntPtr device, bool patterned, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (Count == 0)
             return;
+        if (!patterned)
+            CompactSolidPaint(cancellationToken);
         D3D11_BUFFER_DESC description = new()
         {
             ByteWidth = checked((uint)ByteSize),
@@ -150,6 +159,34 @@ internal sealed unsafe class ExtrusionMeshBuffer : IDisposable
         Interlocked.Add(ref MapRenderer.NativeGeometryBuffer.ReleasedBytes, (long)_capacity * sizeof(VectorExtrusionVertex));
         _vertices = null;
         _capacity = 0;
+    }
+
+    private void CompactSolidPaint(CancellationToken cancellationToken)
+    {
+        Vector4 color = _vertices[0].Color;
+        for (int i = 1; i < Count; i++)
+        {
+            if ((i & 4095) == 0)
+                cancellationToken.ThrowIfCancellationRequested();
+            if (_vertices[i].Color != color)
+                return;
+        }
+
+        // The shorter records never overwrite unread vertices. Slot 1 repeats the
+        // single trailing color/UV pair at zero stride, without changing the shader.
+        var positions = (ExtrusionPosition*)_vertices;
+        for (int i = 0; i < Count; i++)
+        {
+            if ((i & 4095) == 0)
+                cancellationToken.ThrowIfCancellationRequested();
+            positions[i] = new(_vertices[i].Position, _vertices[i].Normal);
+        }
+        VertexStride = (uint)sizeof(ExtrusionPosition);
+        PaintOffset = checked((uint)Count * VertexStride);
+        PaintStride = 0;
+        byte* paint = (byte*)_vertices + PaintOffset;
+        *(Vector4*)paint = color;
+        *(Vector2*)(paint + sizeof(Vector4)) = Vector2.Zero;
     }
 
     public void Dispose()

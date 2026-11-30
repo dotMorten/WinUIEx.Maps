@@ -277,6 +277,31 @@ public sealed class MapControlEventSourceTests
     }
 
     [TestMethod]
+    public void VectorCacheAndMeshReuseReportOnlyVerboseAggregateCounts()
+    {
+        using TestEventListener listener = new();
+        listener.Enable(EventLevel.Informational, MapControlEventSource.Keywords.VectorTiles);
+        MapControlEventSource.Log.VectorCacheProtection(30, 20, 1);
+        MapControlEventSource.Log.VectorExtrusionMeshReuse(4, 16, 2);
+        MapControlEventSource.Log.VectorPointGlyphExpansion(180, 3600, 120);
+        Assert.DoesNotContain(value => value.Id is 97 or 98 or 99, listener.Events);
+        listener.Enable(EventLevel.Verbose, MapControlEventSource.Keywords.VectorTiles);
+        MapControlEventSource.Log.VectorCacheProtection(30, 20, 1);
+        MapControlEventSource.Log.VectorExtrusionMeshReuse(4, 16, 2);
+        MapControlEventSource.Log.VectorPointGlyphExpansion(180, 3600, 120);
+        var protection = listener.Single(97);
+        Assert.AreSequenceEqual(new[] { "residentTiles", "protectedTiles", "distantSources" }, protection.PayloadNames);
+        Assert.AreSequenceEqual(new object?[] { 30, 20, 1 }, protection.Payload);
+        var reuse = listener.Single(98);
+        Assert.AreSequenceEqual(new[] { "builtTiles", "reusedTiles", "fallbackBatches" }, reuse.PayloadNames);
+        Assert.AreSequenceEqual(new object?[] { 4, 16, 2 }, reuse.Payload);
+        var expansion = listener.Single(99);
+        Assert.AreSequenceEqual(new[] { "runCount", "candidateGlyphs", "expandedGlyphs" }, expansion.PayloadNames);
+        Assert.AreSequenceEqual(new object?[] { 180, 3600, 120 }, expansion.Payload);
+        Assert.DoesNotContain(value => value.Id == 0, listener.Events);
+    }
+
+    [TestMethod]
     public void ExtrusionDiagnosticsAreGatedAndPreserveNativeByteWidths()
     {
         using TestEventListener listener = new();
@@ -781,7 +806,7 @@ public sealed class MapControlEventSourceTests
             .ToArray();
 
         Assert.AreSequenceEqual(
-            Enumerable.Range(1, 96),
+            Enumerable.Range(1, 99),
             events.Select(attribute => attribute.EventId).Order());
         Assert.AreEqual(events.Length, events.Select(attribute => attribute.EventId).Distinct().Count());
     }

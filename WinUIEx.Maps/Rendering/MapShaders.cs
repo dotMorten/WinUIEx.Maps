@@ -90,6 +90,7 @@ struct PixelInput
 {
     float4 Position : SV_POSITION;
     float2 TexCoord : TEXCOORD0;
+    nointerpolation uint TextureIndex : TEXCOORD1;
 };
 
 PixelInput main(VertexInput input)
@@ -103,7 +104,28 @@ PixelInput main(VertexInput input)
             local.y * input.Transform.w + input.Offset.y,
         0.0f, 1.0f);
     output.TexCoord = input.TexCoord;
+    output.TextureIndex = (uint)input.Offset.z;
     return output;
+}
+""";
+
+    internal const int MapIconTextureSlots = 16;
+
+    // Shader model 4 requires constant resource indices, even for an array of textures.
+    internal static readonly string MapIconPixel = TileConstants + $$"""
+Texture2D Icons[{{MapIconTextureSlots}}] : register(t0);
+SamplerState IconSampler : register(s0);
+
+float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0,
+    nointerpolation uint textureIndex : TEXCOORD1) : SV_TARGET
+{
+    [unroll]
+    for (uint i = 0; i < {{MapIconTextureSlots}}; i++)
+    {
+        if (textureIndex == i)
+            return Icons[i].SampleLevel(IconSampler, uv, 0) * Opacity.x;
+    }
+    return 0;
 }
 """;
 
@@ -274,11 +296,13 @@ float4 main(PixelInput input) : SV_TARGET
         IntPtr geometryVertex = CompileShader(GeometryVertex, "main", "vs_4_0");
         IntPtr pixel = CompileShader(Pixel, "main", "ps_4_0");
         IntPtr iconPixel = CompileShader(IconPixel, "main", "ps_4_0");
+        IntPtr mapIconPixel = CompileShader(MapIconPixel, "main", "ps_4_0");
         IntPtr glyphPixel = CompileShader(GlyphPixel, "main", "ps_4_0");
         IntPtr geometryPixel = CompileShader(GeometryPixel, "main", "ps_4_0");
         ReleasePointer(ref geometryPixel);
         ReleasePointer(ref glyphPixel);
         ReleasePointer(ref iconPixel);
+        ReleasePointer(ref mapIconPixel);
         ReleasePointer(ref pixel);
         ReleasePointer(ref geometryVertex);
         ReleasePointer(ref iconVertex);

@@ -127,11 +127,142 @@ public sealed class VectorExtrusionTests
             if (frame.Pixels.Span[i + 2] > 50 && frame.Pixels.Span[i] < 20)
                 red++;
         Assert.IsGreaterThan(500, red, "Extruded roof/wall geometry must contribute pixels.");
+        Assert.IsLessThan(1024L, renderer.ExtrusionMeshBytesForTest,
+            "The 30 vertices of a single-color building should share one paint record.");
         Assert.IsGreaterThan(0L, renderer.ExtrusionResourceBytesForTest);
         renderer.SetLayerRenderPlan([]);
         renderer.CaptureOffscreenFrameForBenchmark();
         Assert.AreEqual(0L, renderer.ExtrusionResourceBytesForTest);
         Assert.AreEqual(0L, renderer.ExtrusionMeshBytesForTest);
+    }
+
+    [TestMethod]
+    public async Task LabelOverscanBuildsMeshesOnlyWhenPanningIntoRange()
+    {
+        using MapRenderer renderer = new();
+        renderer.InitializeOffscreenForBenchmark(512, 512);
+        var source = CreateSource(100, 0);
+        Setup(renderer, source, 0);
+        var neighbor = source.TileId with { X = source.TileId.X + 2 };
+        var center = source.TileCenter;
+        var scene = MapCamera.CreateScene(center.Longitude, center.Latitude, 16, 16, 512, 512);
+        Assert.Contains(neighbor, renderer.CreateVectorRequestScene(1, scene).RequiredTiles);
+        renderer.AddVectorTileForBenchmark(new(1, neighbor), VectorTileDecoder.Decode(TileBytes()), source.StyleAssets);
+        using RenderingEventListener events = new("VectorExtrusionMeshReuse");
+        await WaitForMeshCommit(renderer, events, 1);
+        long oneMesh = renderer.ExtrusionMeshBytesForTest;
+        Assert.AreSequenceEqual(new object?[] { 1, 0, 0 }, events.Events("VectorExtrusionMeshReuse")[0].Payload);
+
+        // Move without a new tile arrival or source activation.
+        double longitude = MapCamera.WorldXToLongitude((neighbor.X + 0.5) / 65536d);
+        renderer.SetCameraTargetImmediately(longitude, center.Latitude, 16, 512, 512);
+        await WaitForMeshCommit(renderer, events, 2);
+        Assert.AreSequenceEqual(new object?[] { 1, 0, 0 }, events.Events("VectorExtrusionMeshReuse")[1].Payload);
+        Assert.AreEqual(oneMesh, renderer.ExtrusionMeshBytesForTest);
+        Assert.IsGreaterThan(0, TopRed(renderer.CaptureOffscreenFrameForBenchmark()));
+    }
+
+    [TestMethod]
+    public async Task PanReusesUnchangedMeshesAndMatchesFreshRendering()
+    {
+        using MapRenderer renderer = new();
+        renderer.InitializeOffscreenForBenchmark(512, 512);
+        var source = CreateSource(100, 0);
+        Setup(renderer, source, 55);
+        await Settle(renderer);
+        long initialBytes = renderer.ExtrusionMeshBytesForTest;
+        var neighbor = source.TileId with { X = source.TileId.X + 1 };
+        double longitude = MapCamera.WorldXToLongitude(neighbor.X / 65536d);
+        var scene = MapCamera.CreateScene(longitude, source.TileCenter.Latitude, 16, 16, 512, 512, 0, 55);
+
+        void Pan(MapRenderer target, int generation)
+        {
+            target.SetCameraTargetImmediately(longitude, scene.Latitude, 16, 512, 512, 0, 55);
+            target.ActivateRasterTileSet(1, generation, 2, scene, _ => true,
+                RasterSourceKind.Custom, LayerRenderKind.VectorPoints, false);
+        }
+
+        using var events = new RenderingEventListener("VectorExtrusionMeshReuse");
+        Pan(renderer, 1);
+        renderer.AddVectorTileForBenchmark(new(1, neighbor), VectorTileDecoder.Decode(TileBytes()), source.StyleAssets);
+        await WaitForMeshCommit(renderer, events, 1);
+        Assert.AreSequenceEqual(new object?[] { 1, 1, 0 }, events.Events("VectorExtrusionMeshReuse")[0].Payload);
+        Assert.AreEqual(initialBytes * 2, renderer.ExtrusionMeshBytesForTest);
+        var panned = renderer.CaptureOffscreenFrameForBenchmark();
+
+        Pan(renderer, 2);
+        await WaitForMeshCommit(renderer, events, 2);
+        Assert.AreSequenceEqual(new object?[] { 2, 0, 0 }, events.Events("VectorExtrusionMeshReuse")[1].Payload);
+        Assert.IsTrue(panned.Pixels.Span.SequenceEqual(renderer.CaptureOffscreenFrameForBenchmark().Pixels.Span));
+    }
+
+    [TestMethod]
+    public async Task EmptyChildClipsOnlyItsQuadrantAndParentMeshCanBeRestored()
+    {
+        using MapRenderer renderer = new();
+        renderer.InitializeOffscreenForBenchmark(512, 512);
+        var source = CreateSource(30, 0);
+        Setup(renderer, source, 0);
+        await Settle(renderer);
+        var original = renderer.CaptureOffscreenFrameForBenchmark();
+        var center = source.TileCenter;
+        var child = new TileId(17, source.TileId.X * 2, source.TileId.Y * 2);
+        using var events = new RenderingEventListener("VectorExtrusionMeshReuse");
+        renderer.ActivateRasterTileSet(1, 1, 2,
+            MapCamera.CreateScene(center.Longitude, center.Latitude, 16, 17, 512, 512),
+            _ => true, RasterSourceKind.Custom, LayerRenderKind.VectorPoints, false);
+        renderer.AddVectorTileForBenchmark(new(1, child), new([]), source.StyleAssets);
+        await WaitForMeshCommit(renderer, events, 1);
+        var partial = renderer.CaptureOffscreenFrameForBenchmark();
+        Assert.AreSequenceEqual(new object?[] { 1, 0, 2 }, events.Events("VectorExtrusionMeshReuse")[0].Payload);
+        int replaced = (240 * 512 + 240) * 4;
+        int retained = (270 * 512 + 270) * 4;
+        Assert.AreNotEqual(original.Pixels.Span[replaced], partial.Pixels.Span[replaced]);
+        Assert.AreEqual(original.Pixels.Span[retained], partial.Pixels.Span[retained]);
+
+        renderer.ActivateRasterTileSet(1, 1, 3,
+            MapCamera.CreateScene(center.Longitude, center.Latitude, 16, 16, 512, 512),
+            _ => true, RasterSourceKind.Custom, LayerRenderKind.VectorPoints, false);
+        await WaitForMeshCommit(renderer, events, 2);
+        Assert.AreSequenceEqual(new object?[] { 0, 1, 0 }, events.Events("VectorExtrusionMeshReuse")[1].Payload);
+        Assert.IsTrue(original.Pixels.Span.SequenceEqual(renderer.CaptureOffscreenFrameForBenchmark().Pixels.Span));
+    }
+
+    [TestMethod]
+    public async Task WrappedWorldInstancesShareOneMeshAndDrawAtSeparateOrigins()
+    {
+        using MapRenderer renderer = new();
+        renderer.InitializeOffscreenForBenchmark(768, 256);
+        var source = TestVectorTileSource.Create(new(0, 0, 0), TileBytes(),
+            """
+            {"version":8,"light":{"intensity":0},"layers":[{"type":"fill-extrusion","source-layer":"building",
+            "paint":{"fill-extrusion-height":100,"fill-extrusion-color":"#f00"}}]}
+            """, "{}", [0, 0, 0, 0], 1, 1);
+        renderer.SetLayerRenderPlan([new(LayerRenderKind.VectorPoints, 0, 1, true, 1, TimeSpan.Zero, 0, 24, 0, 256)]);
+        renderer.SetCameraTargetImmediately(0, 0, 0, 768, 256);
+        renderer.ActivateRasterTileSet(1, 1, 1, MapCamera.CreateScene(0, 0, 0, 0, 768, 256),
+            _ => true, RasterSourceKind.Custom, LayerRenderKind.VectorPoints, false);
+        renderer.AddVectorTileForBenchmark(new(1, source.TileId), VectorTileDecoder.Decode(TileBytes()), source.StyleAssets);
+        using var events = new RenderingEventListener("VectorExtrusionMeshReuse");
+        await WaitForMeshCommit(renderer, events, 1);
+        Assert.AreSequenceEqual(new object?[] { 1, 0, 0 }, events.Events("VectorExtrusionMeshReuse")[0].Payload);
+        var frame = renderer.CaptureOffscreenFrameForBenchmark();
+        foreach (int x in new[] { 128, 384, 640 })
+        {
+            int pixel = (128 * 768 + x) * 4;
+            Assert.AreEqual((byte)255, frame.Pixels.Span[pixel + 2]);
+            Assert.AreEqual((byte)0, frame.Pixels.Span[pixel]);
+        }
+    }
+
+    private static async Task WaitForMeshCommit(MapRenderer renderer, RenderingEventListener events, int count)
+    {
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        while (events.Events("VectorExtrusionMeshReuse").Length < count)
+        {
+            renderer.RenderOffscreenFrameForBenchmark();
+            await Task.Delay(10, timeout.Token);
+        }
     }
 
     [TestMethod]

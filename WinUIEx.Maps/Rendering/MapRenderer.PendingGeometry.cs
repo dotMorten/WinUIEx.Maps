@@ -1,5 +1,3 @@
-using System.Runtime.CompilerServices;
-
 namespace WinUIEx.Maps.Rendering;
 
 internal sealed partial class MapRenderer
@@ -58,7 +56,7 @@ internal sealed partial class MapRenderer
         internal TResult Result { get; } = result;
         internal Dictionary<TKey, PendingGeometryBuffer> Buffers { get; } =
             buffers.ToDictionary(pair => pair.Key, pair => new PendingGeometryBuffer(pair.Value));
-        internal long ByteSize { get; } = buffers.Values.Sum(buffer => (long)buffer.Count * Unsafe.SizeOf<GeometryVertex>());
+        internal long ByteSize { get; } = buffers.Values.Sum(buffer => buffer.UploadBytes);
         internal bool Retained { get; private set; }
 
         internal void Upload(IntPtr device)

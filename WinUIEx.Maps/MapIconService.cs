@@ -38,6 +38,7 @@ internal sealed class MapIconService
     private readonly Dictionary<IconElement, List<PublishedIcon>> _publishedByElement =
         new(ReferenceEqualityComparer.Instance);
     private readonly List<PublishedIcon> _pendingPublishedIcons = [];
+    private readonly List<MapIconSnapshotUpdate> _iconUpdates = [];
     private ContentControl? _rasterizationHost;
     private IconElement? _elementBeingRasterized;
     private double _rasterizationScale = 1;
@@ -110,6 +111,8 @@ internal sealed class MapIconService
         EnsureUiThread();
         _rasterQueue.Clear();
         _pendingPublishedIcons.Clear();
+        _iconUpdates.Clear();
+        _iconUpdates.TrimExcess();
         _publishedByIcon.Clear();
         _publishedByElement.Clear();
     }
@@ -195,7 +198,9 @@ internal sealed class MapIconService
         EnsureUiThread();
         bool allTracked = true;
         int changedElementCount = 0;
-        List<MapIconSnapshotUpdate> updates = [];
+        var updates = _iconUpdates;
+        updates.Clear();
+        updates.EnsureCapacity(icons.Count);
         foreach (MapIcon icon in icons)
         {
             if (!_trackedIcons.TryGetValue(icon, out TrackedIcon? tracked))
@@ -214,7 +219,7 @@ internal sealed class MapIconService
                     AddElementReference(state.IconElement);
                 }
                 tracked.IconElement = state.IconElement;
-                MovePublishedIconReferences(icon, previousElement, state.IconElement);
+                MovePublishedIconReferences(icon, state.IconElement);
             }
 
             MapElementState elementState = icon.GetBaseState();
@@ -291,7 +296,7 @@ internal sealed class MapIconService
         foreach (PublishedIcon published in _pendingPublishedIcons)
         {
             GetOrCreate(_publishedByIcon, published.Icon).Add(published);
-            GetOrCreate(_publishedByElement, published.IconElement).Add(published);
+            AddPublishedElement(published);
         }
         _pendingPublishedIcons.Clear();
 
@@ -671,7 +676,6 @@ internal sealed class MapIconService
 
     private void MovePublishedIconReferences(
         MapIcon icon,
-        IconElement previousElement,
         IconElement currentElement)
     {
         if (!_publishedByIcon.TryGetValue(icon, out List<PublishedIcon>? published))
@@ -681,16 +685,22 @@ internal sealed class MapIconService
 
         foreach (PublishedIcon item in published)
         {
-            RemovePublishedElement(previousElement, item);
+            RemovePublishedElement(item);
             item.IconElement = currentElement;
-            GetOrCreate(_publishedByElement, currentElement).Add(item);
+            AddPublishedElement(item);
         }
     }
 
-    private void RemovePublishedElement(
-        IconElement iconElement,
-        PublishedIcon published)
+    private void AddPublishedElement(PublishedIcon published)
     {
+        var references = GetOrCreate(_publishedByElement, published.IconElement);
+        published.ElementSlot = references.Count;
+        references.Add(published);
+    }
+
+    private void RemovePublishedElement(PublishedIcon published)
+    {
+        IconElement iconElement = published.IconElement;
         if (!_publishedByElement.TryGetValue(
                 iconElement,
                 out List<PublishedIcon>? references))
@@ -698,7 +708,13 @@ internal sealed class MapIconService
             return;
         }
 
-        references.Remove(published);
+        // This is a reverse lookup, not draw order. Avoid searching and shifting
+        // thousands of references whenever one icon switches its shared visual.
+        int slot = published.ElementSlot;
+        PublishedIcon last = references[^1];
+        references[slot] = last;
+        last.ElementSlot = slot;
+        references.RemoveAt(references.Count - 1);
         if (references.Count == 0)
         {
             _publishedByElement.Remove(iconElement);
@@ -760,6 +776,7 @@ internal sealed class MapIconService
     {
         internal MapIcon Icon { get; } = icon;
         internal IconElement IconElement { get; set; } = iconElement;
+        internal int ElementSlot { get; set; }
         internal int SnapshotIndex { get; } = snapshotIndex;
         internal int LayerIndex { get; } = layerIndex;
         internal int ElementIndex { get; } = elementIndex;

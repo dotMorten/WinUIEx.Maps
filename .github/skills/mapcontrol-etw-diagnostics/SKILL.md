@@ -108,7 +108,7 @@ payload inspection is best in PerfView's Events view.
 | 21–22 | `IconSnapshotPublished`, `IconUpdatesPublished` | Info/Icons | visible data crossing the UI/render boundary |
 | 23–24 | `IconRasterizationFailed`, `IconTextureUploadFailed` | Error/Icons+Errors | XAML raster or GPU texture failure |
 | 25 | `IconTextureUploadSummary` | Info/Icons | aggregate upload/replacement/removal |
-| 26 | `IconRenderBatch` | Verbose/Icons | visible/drawable instances, texture batches, draw calls |
+| 26 | `IconRenderBatch` | Verbose/Icons | spatial candidates, drawable instances, ordered multi-texture batches, draw calls |
 | 27–28 | `RenderingSuspended`, `RenderingResumed` | Info/Lifecycle | unload/dispose and reload behavior |
 | 29 | `ControlFailure` | Error/Lifecycle+Errors | template or required configuration failure |
 | 30 | `TileSetActivated` | Info/Tiles | generation/tile-zoom transition and retained cache state |
@@ -176,8 +176,36 @@ payload inspection is best in PerfView's Events view.
 | 94 | `VectorExtrusionRenderBatch` | Verbose/VectorTiles+Device | aggregate triangles, draws including composite, evaluation failures, retained mesh bytes, and shared color/depth target bytes; zero-draw records also expose failed evaluations with no drawable geometry |
 | 95 | `VectorExtrusionPreparationFailed` | Error/VectorTiles+Errors | shared preparation worker failure, containing only the exception type, never feature values or style text |
 | 96 | `VectorGlyphRangeBackpressure` | Verbose/VectorTiles | per-provider active glyph-range and waiting-request counts when the 32-load limit is reached; no font, range, URL, or label content |
+| 97 | `VectorCacheProtection` | Verbose/VectorTiles+Cache | resident and protected vector keys before eviction under CPU pressure, plus sources more than three levels finer than the displayed camera |
+| 98 | `VectorExtrusionMeshReuse` | Verbose/VectorTiles+Device | unique active tiles built and reused at accepted extrusion frame handoff, plus retained fallback draw batches, including split clips |
+| 99 | `VectorPointGlyphExpansion` | Verbose/VectorTiles+Icons | projected multi-glyph point runs, their candidate glyphs, and glyphs expanded into drawable placements after readiness and collision checks; emitted on symbol frame builds only |
 
 ### Frame-time investigations
+
+For fixed-zoom pans, compare source activations (30) with polygon and line reuse
+(61), pending draws (62/91), worker handoff (63), and stage times (78). Vector-only
+sources retire fully covered fallback levels before geometry cache lookup. During a
+flat, non-extruded pan, preparation starts halfway through the 320-DIP reuse window
+and includes opaque, resident tiles in the label margin without extra requests.
+A scene-version change alone need not discard that work if every displayed tile
+instance is still covered and the transform is valid. Source generation, content,
+device and camera configuration changes still invalidate it. Hybrid sources retain
+their raster-first fallback checks.
+
+When zooming out faster than source activation, event 97 can show distant sources.
+Protection tests resident keys against wrapped target and displayed bounds, without
+materializing the stale grid. A protected set above the soft budget can be legitimate.
+For 3D pans, compare 98 with 94: unchanged tiles reuse their tile-local meshes and
+horizontal wraps share buffers. Empty tile results count as built or reused too.
+Fallback batches can share a mesh, so their count is not a memory multiplier.
+Canceled preparations do not emit 98. Mesh ownership is limited to the accepted
+frame's active and uncovered fallback tiles; there is no separate history cache.
+Event 94 counts the uploaded bytes. Solid, single-color parts use 28 bytes per
+position/normal plus one shared 24-byte color/UV pair. Patterned and multicolor
+parts use 52 bytes per vertex. Event 90 includes the full pre-compaction scratch.
+Building mesh selection keeps the elevated footprint and a 32-DIP pan margin,
+not the full 256-DIP label overscan. Translated extrusions retain the full request
+area. A mesh-boundary crossing can trigger 98 without a new tile arriving.
 
 Geometry tessellation scratch uses explicitly owned native chunks, grown with
 `NativeMemory.Realloc` and freed on upload, completed draw, cancellation, or failure.
@@ -189,6 +217,14 @@ Counters cover all renderers and workers in the process; do not sum them across 
 or renderers. At quiescence their difference is outstanding native scratch payload.
 Concurrent worker updates can straddle the two counter reads. Pair with events 63/83
 and OS allocation tracing to distinguish live preparation, GC commitment, and driver memory.
+Line and fill tessellation keeps double-precision calculations but writes completed
+solid vertices as 8-byte float positions. Only chunks with explicit edge coverage
+use 12 bytes per vertex. Events 61, 80, 83, 90 and 92 account for the actual formats.
+First-frame retained lines draw directly from immutable buffers without a duplicate
+dynamic upload. Patterned fills use a separate texture-coordinate format and no
+pan margin because their vertices are always streamed. During
+zoom, heading, pitch, or tile fades, one-use line batches omit the extra pan margin;
+retained and pending buffers keep it. Compare 56, 61, 80 and 90 on the same gesture.
 
 Traffic roads share one reusable, surface-sized composite target across public traffic
 layers. Event 88 reports its retained bytes, not a new allocation per frame or per layer.
@@ -222,7 +258,19 @@ Verbose/Frames listeners.
 Icons, vector sprites, glyph bodies and halos share an append/no-overwrite instance
 stream. Its cursor persists across frames and discards only when the next batch will not
 fit, or after resource recreation or an upload failure. Draws use the reserved instance
-offset without changing layer order or batch boundaries.
+offset without changing layer order. Map-element icon batches can bind up to 16
+textures and draw up to 16,384 instances. They preserve instance order, stop at
+intervening geometry and never span layers. ID 26 counts submitted batches,
+not distinct textures or consecutive runs of one texture.
+
+For the icon stress sample, compare IDs 22, 26, 77 and 84 at the same zoom after
+all ten visuals have rasterized (85). Large gaps between updates (22) with short
+render passes (77) point to publication rather than GPU submission. Shared visual
+changes use an unordered reverse lookup keyed by each published instance's slot;
+the snapshot index, not this lookup, determines drawing and hit testing. Isolated
+edits queue immediately; bursts coalesce over a 4 ms interval, subject to dispatcher
+and timer scheduling. The spatial query reuses a visibility mask and snapshot
+scratch that remains independent of concurrent position updates.
 
 For route numbers overflowing shields, correlate icon and glyph draws (IDs 51/53)
 with fitted-icon counts (ID 69) and text scaling (ID 71). Fitted sprites use their
@@ -309,7 +357,17 @@ GPU bytes from both CPU budget estimates and event 83's main-frame GPU bytes.
 Stable eligible pending frames should show reuse in 91 and no new dynamic uploads in 80
 or native scratch growth in 90. Style builders pool only temporary storage (at most two
 arrays per bucket through 1024 elements per styled-record type); published result arrays
-remain immutable, including snapshots held by a cancelled worker.
+remain immutable, including snapshots held by a cancelled worker. When the previous
+line or symbol count still matches, the builder publishes its exact-size unpooled
+array directly. Event 83 counts compact symbol structs, not their shared layouts
+or glyph arrays. Event 92 includes the layout once per label or icon, the original
+glyph quads once per multi-glyph label, and line paint once per run of identically
+styled paths. Fractional zoom can reuse the quads with a new scale and halo distances.
+Compare 99 with 53, 55 and 64. Point runs collide as complete rectangles and expand
+only after selection; all required textures still participate in readiness and fade.
+Single glyphs need no expansion. Curved labels expand along the path before collision
+because their individual positions and rotations determine feasibility and bounds.
+Do not compare event counts directly: a cached draw emits 53 but does not rebuild runs.
 
 The deterministic `VectorAllocationTests` workload (x64 Debug, .NET 10) measured
 3,289,400 versus 2,462,520 managed bytes for forty resolutions of 512 zoom-dependent
@@ -597,11 +655,15 @@ just-built project output.
 
 An unloaded map retains resources while its owner keeps it available for reuse. Tab
 switches and remove/reinsert operations must not time out and discard those caches.
-Full XamlRoot teardown still releases dormant resources. The sample viewer explicitly
-collects retired samples after top-level sample navigation and unload processing finish;
-this is a sample-host policy, not a control timeout. Switching tabs or removing a map
-within the same sample does not trigger that host collection. Account for those forced
-collections when profiling sample-to-sample navigation.
+Full XamlRoot teardown still releases dormant resources. Suspension prioritizes shutdown
+over another requested frame and discards uncommitted geometry preparation, not the
+displayed scene. The sample viewer explicitly collects retired samples after top-level
+navigation and unload processing finish. Its post-finalizer collection requests unused
+heap pages back only when returning to Home. This is a sample-host policy, not a control
+timeout. Switching tabs or removing a map within the same sample does not trigger that
+host collection. Compare warmed Home endpoints after finalization, checking events 3/7,
+GC heap size and committed bytes, process private bytes and GPU commitment separately.
+The first map can load assemblies, shaders and driver resources not present at startup.
 
 If repeated navigation emits `ControlUnloaded` (3) and `RenderingSuspended` (27) but no
 `DeviceResourcesReleased` (7), inspect live control roots before blaming extrusion or

@@ -42,9 +42,9 @@ internal sealed partial class MapRenderer
                     elements[1] = new() { SemanticName = (Windows.Win32.Foundation.PCSTR)(text + 9),
                         Format = DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT, AlignedByteOffset = 12 };
                     elements[2] = new() { SemanticName = (Windows.Win32.Foundation.PCSTR)(text + 16),
-                        Format = DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT, AlignedByteOffset = 28 };
+                        Format = DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT, InputSlot = 1 };
                     elements[3] = new() { SemanticName = (Windows.Win32.Foundation.PCSTR)(text + 22),
-                        Format = DXGI_FORMAT.DXGI_FORMAT_R32G32_FLOAT, AlignedByteOffset = 44 };
+                        Format = DXGI_FORMAT.DXGI_FORMAT_R32G32_FLOAT, InputSlot = 1, AlignedByteOffset = 16 };
                     Layout = CreateInputLayout(device, elements, 4, (void*)GetBlobBufferPointer(vertex), GetBlobBufferSize(vertex));
                 }
                 D3D11_BUFFER_DESC buffer = new()

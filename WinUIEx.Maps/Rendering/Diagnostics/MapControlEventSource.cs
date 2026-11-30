@@ -2197,4 +2197,25 @@ internal sealed class MapControlEventSource : EventSource
         if (IsEnabled(EventLevel.Verbose, Keywords.VectorTiles))
             WriteEvent(96, pendingRangeCount, waitingRequestCount);
     }
+
+    [Event(97, Level = EventLevel.Verbose, Keywords = Keywords.VectorTiles | Keywords.Cache, Task = Tasks.VectorTiles)]
+    public void VectorCacheProtection(int residentTiles, int protectedTiles, int distantSources)
+    {
+        if (IsEnabled(EventLevel.Verbose, Keywords.VectorTiles | Keywords.Cache))
+            WriteEvent(97, residentTiles, protectedTiles, distantSources);
+    }
+
+    [Event(98, Level = EventLevel.Verbose, Keywords = Keywords.VectorTiles | Keywords.Device, Task = Tasks.VectorTiles)]
+    public void VectorExtrusionMeshReuse(int builtTiles, int reusedTiles, int fallbackBatches)
+    {
+        if (IsEnabled(EventLevel.Verbose, Keywords.VectorTiles | Keywords.Device))
+            WriteEvent(98, builtTiles, reusedTiles, fallbackBatches);
+    }
+
+    [Event(99, Level = EventLevel.Verbose, Keywords = Keywords.VectorTiles | Keywords.Icons, Task = Tasks.VectorTiles)]
+    public void VectorPointGlyphExpansion(int runCount, int candidateGlyphs, int expandedGlyphs)
+    {
+        if (IsEnabled(EventLevel.Verbose, Keywords.VectorTiles | Keywords.Icons))
+            WriteEvent(99, runCount, candidateGlyphs, expandedGlyphs);
+    }
 }

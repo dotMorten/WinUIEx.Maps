@@ -46,6 +46,30 @@ public sealed class MapCameraTests
     }
 
     [TestMethod]
+    [DataRow(179d, 4.25, 4, 60d, true)]
+    [DataRow(-179d, 5.25, 5, 45d, false)]
+    [DataRow(0d, 1d, 1, 0d, false)]
+    public void ResidentCoverageMatchesWrappedSceneInstances(
+        double longitude, double zoom, int level, double pitch, bool elevated)
+    {
+        var camera = MapCamera.CreateScene(longitude, 30, zoom, level, 1200, 800, 30, pitch);
+        var bounds = MapCamera.GetTileBounds(camera, level, MapCamera.LabelCollisionMargin, elevated);
+        var scene = MapCamera.CreateScene(longitude, 30, zoom, level, 1200, 800, 30, pitch,
+            MapCamera.LabelCollisionMargin, elevated);
+        var keys = scene.RequiredTiles.ToHashSet();
+        var instances = scene.VisibleTiles.Select(tile => (tile.WorldX, tile.Id.Y)).ToHashSet();
+        int width = 1 << level;
+        for (int y = 0; y < width; y++)
+        for (int x = 0; x < width; x++)
+        {
+            var id = new TileId(level, x, y);
+            Assert.AreEqual(keys.Contains(id), bounds.Contains(id));
+            for (int worldX = x - width; worldX < 2 * width; worldX += width)
+                Assert.AreEqual(instances.Contains((worldX, y)), bounds.Contains(worldX, y));
+        }
+    }
+
+    [TestMethod]
     public void RequiredTilesAreCachedPerImmutableScene()
     {
         MapScene scene = MapCamera.CreateScene(179, 0, 1, 1600, 512);

@@ -700,7 +700,7 @@ internal sealed partial class MapRenderer
                     _viewportHeight,
                     _displayHeading,
                     _displayPitch,
-                    VectorGeometryCachePadding,
+                    0, // Patterns are always streamed, never reused for panning.
                     polygon.Style.PatternWidth,
                     polygon.Style.PatternHeight,
                     polygon.Style.TranslateX,
@@ -1463,13 +1463,14 @@ internal sealed partial class MapRenderer
             uint startVertex;
             fixed (TileVertex* vertexPointer = remaining)
             {
-                startVertex = WriteGeometryVertices(
+                uint byteOffset = WriteGeometryVertices(
                     context,
                     _patternVertexBufferPointer,
                     ref _patternStreamCursor,
                     vertexPointer,
-                    count,
-                    Marshal.SizeOf<TileVertex>());
+                    count * sizeof(TileVertex),
+                    GeometryVertexCapacity * sizeof(TileVertex));
+                startVertex = byteOffset / (uint)sizeof(TileVertex);
             }
             DrawVertices(context, (uint)count, startVertex);
             drawCallCount++;
@@ -1531,6 +1532,7 @@ internal sealed partial class MapRenderer
         long byteSize) : IDisposable
     {
         private long Generation { get; } = state.Generation;
+        private int TileZoom { get; } = state.Scene!.TileZoom;
 
         private long SceneVersion { get; } = state.SceneVersion;
 
@@ -1567,6 +1569,7 @@ internal sealed partial class MapRenderer
             layer.Style == currentLayer.Style &&
             layer.Opacity == currentLayer.Opacity &&
             Generation == currentState.Generation &&
+            TileZoom == currentState.Scene?.TileZoom &&
             fallbackMask == currentFallbackMask &&
             zoom == currentZoom &&
             heading == currentHeading &&
