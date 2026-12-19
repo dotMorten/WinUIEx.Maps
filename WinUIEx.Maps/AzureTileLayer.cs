@@ -45,7 +45,7 @@ public abstract class AzureTileLayer : MapLayer
             tileset, token, language, timestamp, GetRefreshVersion(now), incidents, flowStyle),
             runtimeId, minZoom);
 
-    internal virtual IEnumerable<long> AttributionSourceIds => [RuntimeId];
+    internal virtual IEnumerable<long> AttributionSourceIds => new[] { RuntimeId };
 
     internal static DependencyProperty RegisterAzureProperty(
         string name, Type type, Type owner, object? defaultValue, Func<object?, bool>? isValid = null) =>

@@ -30,7 +30,9 @@ jobs:
         PACKAGE_VERSION: ${{ inputs.version }}
       run: |
         dotnet restore WinUIEx.Maps/WinUIEx.Maps.csproj
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         dotnet build WinUIEx.Maps/WinUIEx.Maps.csproj --no-restore -c Release
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         dotnet pack WinUIEx.Maps/WinUIEx.Maps.csproj --no-restore --no-build -c Release -p:PackageVersion="$env:PACKAGE_VERSION"
 
     - name: Azure login

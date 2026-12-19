@@ -531,7 +531,7 @@ public sealed partial class MainPage : Page
         PlaceDetails.Visibility = Visibility.Visible;
         SearchOverview.Visibility = Visibility.Collapsed;
         ShowPane(SearchPane, "Search");
-        if (adjustView) await FitAsync([place]);
+        if (adjustView) await FitAsync(new[] { place });
     }
 
     private void Favorite_Click(object sender, RoutedEventArgs e)
@@ -786,7 +786,7 @@ public sealed partial class MainPage : Page
     private async void Step_Selected(object sender, SelectionChangedEventArgs e)
     {
         if (e.AddedItems.FirstOrDefault() is RouteStep step)
-            await FitAsync([new Place(step.Instruction, "", step.Latitude, step.Longitude)]);
+            await FitAsync(new[] { new Place(step.Instruction, "", step.Latitude, step.Longitude) });
     }
 
     private async Task LocateAsync(AutoSuggestBox? endpoint = null)
@@ -817,7 +817,7 @@ public sealed partial class MainPage : Page
                 endpoint.IsSuggestionListOpen = false;
                 ClearRoute();
             }
-            await FitAsync([_location]);
+            await FitAsync(new[] { _location });
         }
         catch (OperationCanceledException) when (!_locationRequest.Owns(ticket)) { }
         catch (UnauthorizedAccessException)

@@ -89,7 +89,7 @@ internal sealed class AzureBaseTileLayer : AzureTileLayer
                 _language));
 
     internal override IEnumerable<TileLayerSnapshot> CreateSnapshots(
-        string token, string? language, DateTimeOffset now) => [CreateSnapshot()];
+        string token, string? language, DateTimeOffset now) => new[] { CreateSnapshot() };
 
     internal TileLayerSnapshot? CreateRoadDetailSnapshot() =>
         _style == MapStyle.Road

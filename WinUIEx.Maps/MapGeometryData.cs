@@ -38,7 +38,7 @@ internal sealed class MapGeometryData
     internal static MapGeometryData CreatePolyline(Geopath? path) =>
         path is null
             ? Empty
-            : Create([CreateContour(path)], tessellate: false);
+            : Create(new[] { CreateContour(path) }, tessellate: false);
 
     internal static MapGeometryData CreatePolygon(IEnumerable<Geopath> paths)
     {

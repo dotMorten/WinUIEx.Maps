@@ -95,7 +95,7 @@ public sealed class AzureTrafficLayer : AzureTileLayer
     internal override TimeSpan? RefreshCadence => TimeSpan.FromMinutes(1);
 
     internal override IEnumerable<long> AttributionSourceIds =>
-        ShowIncidents ? [RuntimeId, IncidentRuntimeId] : [RuntimeId];
+        ShowIncidents ? new[] { RuntimeId, IncidentRuntimeId } : new[] { RuntimeId };
 
     internal override IEnumerable<TileLayerSnapshot> CreateSnapshots(
         string token, string? language, DateTimeOffset now)

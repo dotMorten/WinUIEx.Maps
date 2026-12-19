@@ -27,7 +27,9 @@ jobs:
     - name: Build and pack
       run: |
         dotnet build WinUIEx.Maps/WinUIEx.Maps.csproj --no-restore -c Release
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         dotnet pack WinUIEx.Maps/WinUIEx.Maps.csproj --no-restore --no-build -c Release
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         dotnet build WinUIEx.Maps.Tests/WinUIEx.Maps.Tests.csproj --no-restore -c Release -p:Platform=x64
 
 #    - name: Test WinUIEx.Maps

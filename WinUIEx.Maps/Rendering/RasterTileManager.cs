@@ -1244,7 +1244,7 @@ internal sealed class RasterTileManager : IDisposable
                                 }
                             }
                             if (_renderer.GetMissingRasterTiles(
-                                RuntimeId, generation, [id]).MissingTiles.Count == 0)
+                                RuntimeId, generation, new[] { id }).MissingTiles.Count == 0)
                             {
                                 return;
                             }

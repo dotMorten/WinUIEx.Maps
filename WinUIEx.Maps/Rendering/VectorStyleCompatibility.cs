@@ -211,16 +211,14 @@ internal static class VectorStyleCompatibility
                 counts);
         }
 
-        return
-        [
-            .. counts
-                .OrderBy(pair => pair.Key.Kind)
-                .ThenBy(pair => pair.Key.Construct, StringComparer.Ordinal)
-                .Select(pair => new VectorStyleCompatibilityIssue(
-                    pair.Key.Kind,
-                    pair.Key.Construct,
-                    pair.Value)),
-        ];
+        return counts
+            .OrderBy(pair => pair.Key.Kind)
+            .ThenBy(pair => pair.Key.Construct, StringComparer.Ordinal)
+            .Select(pair => new VectorStyleCompatibilityIssue(
+                pair.Key.Kind,
+                pair.Key.Construct,
+                pair.Value))
+            .ToArray();
     }
 
     internal static void Report(int style, ReadOnlyMemory<byte> json, VectorStyle? parsedStyle = null)

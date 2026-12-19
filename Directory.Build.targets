@@ -1,0 +1,5 @@
+<Project>
+  <PropertyGroup Condition="'$(IsAotCompatible)' == 'true' Or '$(PublishAot)' == 'true' Or '$(EnableTrimAnalyzer)' == 'true'">
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>

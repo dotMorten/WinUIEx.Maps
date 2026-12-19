@@ -58,7 +58,7 @@ public sealed partial class MapPolygon : MapElement
         {
             MapGeometryData geometry = value is null
                 ? MapGeometryData.Empty
-                : MapGeometryData.CreatePolygon([value]);
+                : MapGeometryData.CreatePolygon(new[] { value });
             lock (_sync)
             {
                 MapPolygonState current = _state;
