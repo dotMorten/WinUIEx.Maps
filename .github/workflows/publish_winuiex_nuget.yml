@@ -58,6 +58,42 @@ jobs:
           --timestamp-digest SHA256 `
           --verbosity information
 
+    - name: Extract NuGet signing certificate
+      shell: pwsh
+      run: |
+        $packages = @(Get-ChildItem artifacts\NuGet\Release\*.nupkg)
+        if ($packages.Count -eq 0) { throw "No signed NuGet packages found." }
+        foreach ($package in $packages) {
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($package.FullName)
+          try {
+            $entry = $archive.GetEntry('.signature.p7s')
+            if ($null -eq $entry) { throw "Package $($package.Name) has no NuGet signature." }
+            $stream = $entry.Open()
+            $buffer = [System.IO.MemoryStream]::new()
+            try {
+              $stream.CopyTo($buffer)
+              $signature = [System.Security.Cryptography.Pkcs.SignedCms]::new()
+              $signature.Decode($buffer.ToArray())
+              $signature.CheckSignature($true)
+              if ($signature.SignerInfos.Count -ne 1) {
+                throw "Package $($package.Name) must have exactly one primary signer."
+              }
+              $certificate = $signature.SignerInfos[0].Certificate
+              if ($null -eq $certificate) {
+                throw "Package $($package.Name) has no primary signing certificate."
+              }
+              $certificatePath = Join-Path $package.DirectoryName "$($package.BaseName).signing.cer"
+              [System.IO.File]::WriteAllBytes($certificatePath,
+                $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
+            }
+            finally {
+              $buffer.Dispose()
+              $stream.Dispose()
+            }
+          }
+          finally { $archive.Dispose() }
+        }
+
     - name: Upload artifacts
       uses: actions/upload-artifact@v4
       with:
