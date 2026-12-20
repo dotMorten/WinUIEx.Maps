@@ -21,15 +21,19 @@ namespace WinUIEx.Maps.Tests.UITests;
 public sealed class WindowsMapsSampleUITests
 {
     private static bool _resourcesLoaded;
-    private static Windows.Graphics.SizeInt32 _windowSize;
+    private static Windows.Graphics.SizeInt32? _windowSize;
     private static ElementTheme _theme;
 
     [TestCleanup]
     public Task RestoreHostSize() => MapControlTestHost.RunAsync(() =>
     {
+        if (_windowSize is not { } size)
+            return;
+
         MapControlTestHost.ContentHost.Width = 640;
         MapControlTestHost.ContentHost.Height = 480;
-        MapControlTestHost.Window.AppWindow.Resize(_windowSize);
+        MapControlTestHost.Window.AppWindow.Resize(size);
+        _windowSize = null;
         ((FrameworkElement)MapControlTestHost.Window.Content).RequestedTheme = _theme;
     });
 

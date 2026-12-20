@@ -15,6 +15,10 @@ public sealed class AzureOverlayLayerTests
 {
     public TestContext TestContext { get; set; } = null!;
 
+    // Expected traffic colors are composited at 50% opacity over an opaque gray map.
+    private static SolidColorBrush TrafficBackground() =>
+        new(Windows.UI.Color.FromArgb(255, 240, 240, 240));
+
     [TestMethod]
     public Task TrafficRoadOverlapHasUniformOpacity() =>
         MapControlTestHost.LoadMapControlAsync(
@@ -24,6 +28,7 @@ public sealed class AzureOverlayLayerTests
                 Latitude = MapCamera.WorldYToLatitude(2048.5 / 4096),
             }, 12, async map =>
         {
+            map.Background = TrafficBackground();
             using RenderingEventListener events = new("VectorLineRenderBatch", "VectorLineComposite");
             byte[] encoded = new MapboxVectorTileBuilder()
                 .AddLine("flow", [new(512, 2048), new(2304, 2048)],
@@ -407,6 +412,7 @@ public sealed class AzureOverlayLayerTests
             new BasicGeoposition { Longitude = 11.25, Latitude = MapCamera.WorldYToLatitude(8.5 / 16) },
             4, async map =>
         {
+            map.Background = TrafficBackground();
             byte[] tile = new MapboxVectorTileBuilder()
                 .AddLine("Traffic flow", [new(512, 1536), new(3584, 1536)],
                     new Dictionary<string, object> { ["traffic_level"] = 0.7 })
@@ -435,6 +441,7 @@ public sealed class AzureOverlayLayerTests
             new BasicGeoposition { Longitude = 11.25, Latitude = MapCamera.WorldYToLatitude(8.5 / 16) },
             4, async map =>
         {
+            map.Background = TrafficBackground();
             using RenderingEventListener events = new("VectorLineRenderBatch", "VectorTileCommitSummary");
             TileId tileId = new(4, 8, 8);
             byte[] tile = new MapboxVectorTileBuilder().AddLine("incident",

@@ -73,7 +73,7 @@ public sealed class RasterRenderingTests
                 FindColor(frame, 0, 255, 0, minimumPixelCount: 10_000));
             Assert.AreEqual(frame.Width / 2, valid.Bounds.Left, 2);
             Assert.AreEqual(0, valid.Bounds.Top, 2);
-            Assert.AreEqual(256, valid.Bounds.Width, 2);
+            Assert.AreEqual(256 * map.XamlRoot.RasterizationScale, valid.Bounds.Width, 2);
             Assert.AreEqual(frame.Height / 2, valid.Bounds.Height, 2);
             Assert.IsTrue(source.GetRequestCount(invalidId) >= 1);
             Assert.AreEqual(1, source.GetRequestCount(validId));
@@ -111,10 +111,11 @@ public sealed class RasterRenderingTests
                 FindColor(frame, 32, 32, 224, minimumPixelCount: 20_000));
             Assert.AreEqual(frame.Width / 2d, red.Bounds.CenterX, 2);
             Assert.AreEqual(frame.Width / 2d, blue.Bounds.CenterX, 2);
-            Assert.AreEqual(256, red.Bounds.Width, 3);
-            Assert.AreEqual(256, blue.Bounds.Width, 3);
-            Assert.AreEqual(128, red.Bounds.Height, 3);
-            Assert.AreEqual(128, blue.Bounds.Height, 3);
+            double scale = map.XamlRoot.RasterizationScale;
+            Assert.AreEqual(256 * scale, red.Bounds.Width, 3);
+            Assert.AreEqual(256 * scale, blue.Bounds.Width, 3);
+            Assert.AreEqual(128 * scale, red.Bounds.Height, 3);
+            Assert.AreEqual(128 * scale, blue.Bounds.Height, 3);
             Assert.AreNotEqual(red.Bounds.CenterY, blue.Bounds.CenterY);
         });
 
@@ -265,8 +266,9 @@ public sealed class RasterRenderingTests
                 FindColor(frame, 0, 192, 192, minimumPixelCount: 40_000));
             Assert.AreEqual(frame.Width / 2d, background.Bounds.CenterX, 2);
             Assert.AreEqual(frame.Height / 2d, background.Bounds.CenterY, 2);
-            Assert.AreEqual(256, background.Bounds.Width, 2);
-            Assert.AreEqual(256, background.Bounds.Height, 2);
+            double scale = map.XamlRoot.RasterizationScale;
+            Assert.AreEqual(256 * scale, background.Bounds.Width, 2);
+            Assert.AreEqual(256 * scale, background.Bounds.Height, 2);
             Assert.AreEqual(1, source.GetRequestCount(tileId));
         });
 
@@ -561,9 +563,10 @@ public sealed class RasterRenderingTests
     {
         ConnectedComponent component = Assert.ContainsSingle(
             FindColor(frame, red, green, blue, minimumPixelCount: 10_000));
-        Assert.AreEqual(left + (left == 0 ? 64 : 0), component.Bounds.Left, 2);
+        double tileWidth = MapControlTestUtilities.TileSize * MapControlTestHost.ContentHost.XamlRoot.RasterizationScale;
+        Assert.AreEqual(left == 0 ? frame.Width / 2d - tileWidth : left, component.Bounds.Left, 2);
         Assert.AreEqual(top, component.Bounds.Top, 2);
-        Assert.AreEqual(256, component.Bounds.Width, 2);
+        Assert.AreEqual(tileWidth, component.Bounds.Width, 2);
         Assert.AreEqual(frame.Height / 2, component.Bounds.Height, 2);
     }
 
@@ -577,8 +580,9 @@ public sealed class RasterRenderingTests
             FindColor(frame, red, green, blue, minimumPixelCount: 40_000));
         Assert.AreEqual(frame.Width / 2d, component.Bounds.CenterX, 2);
         Assert.AreEqual(frame.Height / 2d, component.Bounds.CenterY, 2);
-        Assert.AreEqual(256, component.Bounds.Width, 2);
-        Assert.AreEqual(256, component.Bounds.Height, 2);
+        double tileSize = MapControlTestUtilities.TileSize * MapControlTestHost.ContentHost.XamlRoot.RasterizationScale;
+        Assert.AreEqual(tileSize, component.Bounds.Width, 2);
+        Assert.AreEqual(tileSize, component.Bounds.Height, 2);
     }
 
     private static ConnectedComponent[] FindColor(

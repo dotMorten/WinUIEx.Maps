@@ -44,7 +44,7 @@ public sealed class MapElementRenderingTests
         string phase)
     {
         MapRenderFrame frame =
-            await map.CaptureRenderedFrameAsync(cancellationToken);
+            await map.CaptureLogicalFrameAsync(cancellationToken);
         await SaveFrameAsync(frame, phase);
         return frame;
     }
@@ -63,7 +63,7 @@ public sealed class MapElementRenderingTests
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 MapRenderFrame frame =
-                    await map.CaptureRenderedFrameAsync(cancellationToken);
+                    await map.CaptureLogicalFrameAsync(cancellationToken);
                 if (expected(frame))
                 {
                     await SaveFrameAsync(frame, phase);

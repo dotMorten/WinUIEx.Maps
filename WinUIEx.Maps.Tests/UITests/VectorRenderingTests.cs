@@ -831,16 +831,17 @@ public sealed class VectorRenderingTests
                         minimumAlpha: 240),
                     minimumPixelCount: 20);
 
-            Assert.AreEqual(640, captured.Width);
-            Assert.AreEqual(480, captured.Height);
+            double scale = map.XamlRoot.RasterizationScale;
+            Assert.AreEqual((int)Math.Ceiling(640 * scale), captured.Width);
+            Assert.AreEqual((int)Math.Ceiling(480 * scale), captured.Height);
             Assert.AreEqual(1, redComponents.Length);
             PixelBounds shield = redComponents[0].Bounds;
             ConnectedComponent text = blackComponents.First(component =>
                 shield.Contains(component.Bounds));
             Assert.AreEqual(captured.Width / 2d, shield.CenterX, 3);
             Assert.AreEqual(captured.Height / 2d, shield.CenterY, 3);
-            Assert.IsTrue(shield.Width >= 20);
-            Assert.IsTrue(shield.Height >= 12);
+            Assert.IsTrue(shield.Width >= 20 * scale);
+            Assert.IsTrue(shield.Height >= 12 * scale);
             Assert.IsTrue(shield.Contains(text.Bounds));
         });
 

@@ -7,6 +7,30 @@ namespace WinUIEx.Maps.Tests.UITestHelpers;
 
 internal static class MapRenderFrameTestUtilities
 {
+    // Sample the center of each DIP without blending the colors used by pixel assertions.
+    internal static async Task<MapRenderFrame> CaptureLogicalFrameAsync(
+        this MapControl map, CancellationToken cancellationToken)
+    {
+        MapRenderFrame frame = await map.CaptureRenderedFrameAsync(cancellationToken);
+        int width = (int)Math.Round(map.ActualWidth);
+        int height = (int)Math.Round(map.ActualHeight);
+        if (frame.Width == width && frame.Height == height)
+            return frame;
+
+        byte[] pixels = new byte[checked(width * height * 4)];
+        for (int y = 0; y < height; y++)
+        {
+            int sourceY = (int)((y + 0.5) * frame.Height / height);
+            for (int x = 0; x < width; x++)
+            {
+                int sourceX = (int)((x + 0.5) * frame.Width / width);
+                frame.Pixels.Span.Slice((sourceY * frame.Width + sourceX) * 4, 4)
+                    .CopyTo(pixels.AsSpan((y * width + x) * 4));
+            }
+        }
+        return new MapRenderFrame(pixels, width, height);
+    }
+
     internal static async Task<string> SavePngAsync(
         this MapRenderFrame frame,
         string path)

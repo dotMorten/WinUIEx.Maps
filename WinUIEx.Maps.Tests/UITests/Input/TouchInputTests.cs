@@ -629,7 +629,8 @@ public sealed class TouchInputTests
             await MapControlTestUtilities.WaitForAsync(() => completed == started);
             Assert.AreEqual(0, map.Heading);
 
-            await input.Touch.RotateAsync(30, beforeRelease: async () =>
+            int radius = (int)Math.Round(80 * map.XamlRoot.RasterizationScale);
+            await input.Touch.RotateAsync(30, radius, beforeRelease: async () =>
             {
                 Assert.AreEqual(-20, MapCamera.ShortestHeadingDelta(0, map.Heading), 2);
                 await WaitForDisplayedHeadingAsync(map, map.Heading);
@@ -638,7 +639,7 @@ public sealed class TouchInputTests
             Assert.IsTrue(events.Events("CameraHeadingTargetChanged")
                 .Any(e => Convert.ToBoolean(e.Payload[1])));
             double heading = map.Heading;
-            await input.Touch.RotateAsync(8);
+            await input.Touch.RotateAsync(8, radius);
             await MapControlTestUtilities.WaitForAsync(() => completed == started);
             Assert.AreEqual(heading, map.Heading, CameraTolerance);
         });

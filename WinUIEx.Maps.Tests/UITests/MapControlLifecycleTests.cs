@@ -221,11 +221,6 @@ public sealed class MapControlLifecycleTests
                 leftHost.Children.Add(map);
                 return new Grid
                 {
-                    ColumnDefinitions =
-                    {
-                        new ColumnDefinition(),
-                        new ColumnDefinition(),
-                    },
                     Children =
                     {
                         leftHost,
