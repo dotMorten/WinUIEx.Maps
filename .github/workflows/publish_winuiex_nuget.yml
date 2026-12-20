@@ -34,6 +34,11 @@ jobs:
         dotnet build WinUIEx.Maps/WinUIEx.Maps.csproj --no-restore -c Release
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         dotnet pack WinUIEx.Maps/WinUIEx.Maps.csproj --no-restore --no-build -c Release -p:PackageVersion="$env:PACKAGE_VERSION"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $packages = @(Get-ChildItem artifacts\NuGet\Release\*.nupkg)
+        if ($packages.Count -ne 1) { throw "Expected one NuGet package." }
+        $symbols = [System.IO.Path]::ChangeExtension($packages[0].FullName, '.snupkg')
+        if (!(Test-Path -LiteralPath $symbols -PathType Leaf)) { throw "Missing symbol package: $symbols" }
 
     - name: Azure login
       uses: azure/login@v3
