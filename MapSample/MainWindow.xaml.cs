@@ -65,6 +65,7 @@ public sealed partial class MainWindow : Window
             "openstreetmap" => typeof(OpenStreetMapPage),
             "arcgis-vector" => typeof(CustomVectorTilesPage),
             "usgs-topo" => typeof(UsgsTopoPage),
+            "shapefiles" => typeof(ShapefilePage),
             "openstreetmap-vector" => typeof(OpenStreetMapVectorTilesPage),
             "elements" => typeof(MapElementsPage),
             "camera" => typeof(CameraBindingPage),

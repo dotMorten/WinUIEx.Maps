@@ -10,9 +10,9 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using WinUIEx.Maps;
-using static MapSample.Samples.Maps.VectorStyleBuilder;
+using static MapSample.Providers.VectorStyleBuilder;
 
-namespace MapSample.Samples.Maps;
+namespace MapSample.Providers;
 
 internal sealed record UsgsProduct(string Path, string Name, Uri Uri, TileLayerBounds Bounds);
 

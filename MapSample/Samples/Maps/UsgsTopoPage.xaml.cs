@@ -1,3 +1,4 @@
+using MapSample.Providers;
 using MapSample.Services;
 using Microsoft.Data.Sqlite;
 using Microsoft.UI.Xaml;

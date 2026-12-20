@@ -48,6 +48,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\MapSample\Providers\ShapefileIndex.cs" Link="MapSample\Providers\ShapefileIndex.cs" />
+    <Compile Include="..\MapSample\Providers\ShapefileGeometry.cs" Link="MapSample\Providers\ShapefileGeometry.cs" />
     <Compile Include="..\WindowsMapsSample\Models\*.cs" Link="WindowsMapsSample\Models\%(Filename)%(Extension)" />
     <Content Include="..\WindowsMapsSample\Assets\**\*.svg" Link="Assets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\WindowsMapsSample\Services\*.cs" Link="WindowsMapsSample\Services\%(Filename)%(Extension)" />

@@ -89,6 +89,14 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem
+                    AutomationProperties.AutomationId="ShapefileNavigationItem"
+                    Content="Shapefiles"
+                    Tag="shapefiles">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="World" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem
                     AutomationProperties.AutomationId="OpenStreetMapVectorTilesNavigationItem"
                     Content="OpenStreetMap vector tiles"
                     Tag="openstreetmap-vector">

@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace MapSample.Samples.Maps;
+namespace MapSample.Providers;
 
 // The subset of Style Spec used by the sample. Layers are drawn in declaration order.
 internal sealed class VectorStyleBuilder

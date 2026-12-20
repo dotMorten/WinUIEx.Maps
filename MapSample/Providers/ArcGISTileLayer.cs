@@ -8,7 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using WinUIEx.Maps;
 
-namespace MapSample.Samples.Maps;
+namespace MapSample.Providers;
 
 public sealed class ArcGISTileLayer : TileLayer
 {

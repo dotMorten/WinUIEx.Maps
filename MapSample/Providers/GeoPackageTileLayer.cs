@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 using Windows.Devices.Geolocation;
 using WinUIEx.Maps;
 
-namespace MapSample.Samples.Maps;
+namespace MapSample.Providers;
 
 // A source-layer name is independent of the filename, so adjacent files share a style.
 internal sealed record GeoPackageTable(string Table, int MinZoom = 0, int FilterBelowZoom = 0,

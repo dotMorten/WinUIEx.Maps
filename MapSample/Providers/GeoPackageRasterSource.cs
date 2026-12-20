@@ -5,7 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using WinUIEx.Maps;
 
-namespace MapSample.Samples.Maps;
+namespace MapSample.Providers;
 
 // Open on a worker before constructing GeoPackageTileLayer on the UI thread.
 internal sealed class GeoPackageRasterSource

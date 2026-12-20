@@ -2,6 +2,8 @@
 
 The same `TileLayer` used for raster sources can display Mapbox Vector Tile (MVT) PBF data.
 Set both `TileUrl` and `StyleUrl`; no separate vector-layer type or renderer is required.
+If your application supplies the data instead of a URL template, use
+[`TileLayerBase`](#8-supply-your-own-tile-data) to return geometry, MVT bytes, or images.
 
 ## 1. Add a vector tile layer
 
@@ -58,7 +60,7 @@ Relative sprite and glyph URLs resolve from the style URL. Keep all resources re
 from the application and use provider-authorized origins.
 
 WinUIEx.Maps intentionally implements a subset of the Style Specification. It supports the
-background, fill, fill-extrusion, line, circle, and symbol behavior used by its renderer, including many
+background, fill, fill-extrusion, line, and symbol behavior used by its renderer, including many
 expressions (including numeric `+` and `*`), legacy stop functions, text and icon tokens,
 sprites, glyphs, collision, line
 decorations, and common advanced line and symbol properties. Unsupported layer types,
@@ -163,7 +165,7 @@ Validation should include:
 - Provider-specific authentication and attribution rules.
 
 The sample application's
-[`ArcGISTileLayer`](../MapSample/Samples/Maps/ArcGISTileLayer.cs) demonstrates this pattern
+[`ArcGISTileLayer`](../MapSample/Providers/ArcGISTileLayer.cs) demonstrates this pattern
 for an ArcGIS Vector Tile Service. See the
 [ArcGIS Vector Tile Service REST documentation](https://developers.arcgis.com/rest/services-reference/enterprise/vector-tile-service/)
 for the provider contract.
@@ -215,6 +217,118 @@ application, discover the current template and source limits from OpenFreeMap's
 [TileJSON metadata](https://tiles.openfreemap.org/planet), following the metadata
 validation guidance above, rather than assuming that dated endpoint is permanent.
 Keep the provider and OpenStreetMap attribution visible.
+
+## 8. Supply your own tile data
+
+Derive from [`TileLayerBase`](../WinUIEx.Maps/TileLayerBase.cs) when tiles come from a
+local file, a database, a custom transport, or a calculation. The map still schedules
+requests, cancels obsolete work, caches results, and renders the layer in `Map.Layers`
+order. You do not need to watch the camera or implement your own tile scheduler.
+
+### Build vector geometry directly
+
+This example draws a diagonal across each requested XYZ tile. The style's
+`source-layer` must match the name passed to the builder.
+
+```csharp
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Windows.Devices.Geolocation;
+using WinUIEx.Maps;
+
+public sealed class TileDiagonalsLayer : TileLayerBase
+{
+    protected override string GetStyleJson() => """
+        {
+          "version": 8,
+          "layers": [{
+            "id": "diagonals", "type": "line", "source-layer": "diagonals",
+            "paint": { "line-width": 2, "line-color": "#0078d4" }
+          }]
+        }
+        """;
+
+    protected override Func<TileRequest, CancellationToken, ValueTask>
+        CreateTileRequestHandler() => static (request, token) =>
+    {
+        token.ThrowIfCancellationRequested();
+        var bounds = request.Bounds;
+        var builder = request.CreateVectorTileBuilder();
+        builder.AddLine("diagonals", [
+            new BasicGeoposition { Longitude = bounds.West, Latitude = bounds.North },
+            new BasicGeoposition { Longitude = bounds.East, Latitude = bounds.South }
+        ]);
+        return ValueTask.CompletedTask;
+    };
+}
+```
+
+Add the layer on the UI thread, for example with `MapStyle.Blank`:
+
+```csharp
+Map.Layers.Add(new TileDiagonalsLayer { TileSize = 256, MaxSourceZoom = 16 });
+```
+
+For real data, use `request.Bounds` (west, south, east, north in degrees) to query a
+spatial index. `request.Resolution` is projected meters per pixel. Pass geographic
+coordinates to `AddPoint`, `AddLine`, or `AddPolygon`. Add multipart lines separately;
+`AddLine` also accepts string attributes for styling and labels. For each polygon,
+pass the exterior ring first, then its holes. Add separate exteriors with separate
+calls. The map finishes the builder when the handler returns.
+
+### Choose one response per request
+
+`GetStyleJson()` selects the format for the entire layer, not for individual tiles.
+The default is `null` (raster). Return inline style JSON for vector data. Inline styles
+use Windows fonts for text and do not download external glyphs or sprite atlases.
+
+| Layer mode | Respond using [`TileRequest`](../WinUIEx.Maps/TileRequest.cs) |
+| --- | --- |
+| Vector | `request.CreateVectorTileBuilder()` for geometry **or** `request.SetVectorTile(bytes)` for an encoded MVT payload. |
+| Raster | `request.SetImage(bytes)` for an encoded image matching `TileSize` by `TileSize` pixels. |
+| Either | `request.SetEmpty()` for a known empty tile (transparent for raster). |
+
+Creating a builder already counts as the response, even if you add nothing. Do not
+call `SetEmpty()` afterward. Propagate errors and cancellation instead of caching them
+as empty tiles. For example, a raster handler can capture a local directory and read
+`{z}/{x}/{y}.png` asynchronously:
+
+```csharp
+public sealed class LocalPngLayer(string root) : TileLayerBase
+{
+    protected override Func<TileRequest, CancellationToken, ValueTask> CreateTileRequestHandler()
+    {
+        string folder = root;
+        return async (request, token) =>
+        {
+            string path = System.IO.Path.Combine(folder, $"{request.Zoom}", $"{request.X}", $"{request.Y}.png");
+            byte[] png = await System.IO.File.ReadAllBytesAsync(path, token);
+            request.SetImage(png);
+        };
+    }
+}
+```
+
+### Threading, coverage, and refresh
+
+- `CreateTileRequestHandler()` and `GetStyleJson()` run on the UI thread. Capture
+  immutable settings or a thread-safe reader, not the layer, the map, or other XAML objects.
+- The returned delegate may run concurrently on workers. Honor its cancellation token
+  during I/O and long loops. Never retain the request or builder after returning.
+- Set `Bounds`, `MinSourceZoom`, and `MaxSourceZoom` to limit acquisition. Use
+  `MinZoom` (inclusive) and `MaxZoom` (exclusive) for camera visibility. Avoid querying
+  a detailed national dataset at world scale without a generalized overview.
+- When your data or inline style changes, call the protected `InvalidateTiles()` on
+  the UI thread to recapture the handler and style and invalidate cached tiles.
+
+See the sample [GeoPackage layer](../MapSample/Providers/GeoPackageTileLayer.cs)
+and [raster reader](../MapSample/Providers/GeoPackageRasterSource.cs) for SQLite
+sources. The [shapefile layer](../MapSample/Providers/ShapefileTileLayer.cs) uses
+[SBN/SBX for spatial queries and SHX for record offsets](../MapSample/Providers/ShapefileIndex.cs).
+
+For complete examples, see the [Shapefiles sample](../MapSample/Samples/Maps/ShapefilePage.xaml.cs)
+and the [Local Vector Data (GeoPackage) sample](../MapSample/Samples/Maps/UsgsTopoPage.xaml.cs).
 
 ## Troubleshooting
 
