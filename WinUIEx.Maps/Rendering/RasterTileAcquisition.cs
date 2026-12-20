@@ -126,6 +126,13 @@ internal sealed class CustomRasterTileAcquisitionSession : RasterTileAcquisition
             Stopwatch.GetElapsedTime(downloadStarted).TotalMilliseconds;
         long decodeStarted = Stopwatch.GetTimestamp();
         using MemoryStream stream = encoded.CreateReadStream();
+        return await DecodeImageAsync(id, stream, TileSize, downloadMilliseconds, decodeStarted, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    internal static async Task<DecodedRasterTile> DecodeImageAsync(TileId id, MemoryStream stream,
+        int tileSize, double downloadMilliseconds, long decodeStarted, CancellationToken cancellationToken)
+    {
         using Windows.Storage.Streams.IRandomAccessStream randomAccessStream =
             stream.AsRandomAccessStream();
         BitmapDecoder decoder = await BitmapDecoder
@@ -133,10 +140,10 @@ internal sealed class CustomRasterTileAcquisitionSession : RasterTileAcquisition
             .AsTask(cancellationToken)
             .ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        if (decoder.PixelWidth != TileSize || decoder.PixelHeight != TileSize)
+        if (decoder.PixelWidth != tileSize || decoder.PixelHeight != tileSize)
         {
             throw new InvalidDataException(
-                $"Raster tile dimensions do not match the configured TileSize {TileSize}.");
+                $"Raster tile dimensions do not match the configured TileSize {tileSize}.");
         }
 
         PixelDataProvider provider = await decoder

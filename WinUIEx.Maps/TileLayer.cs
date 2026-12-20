@@ -91,6 +91,7 @@ public class TileLayer : MapLayer
         new ReadOnlyDictionary<string, string>(
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
     private static long _nextRuntimeId;
+    internal static long AllocateRuntimeId() => Interlocked.Increment(ref _nextRuntimeId);
     private bool _isRestoringValue;
     private string _tileUrl = string.Empty;
     private string? _styleUrl;
@@ -131,7 +132,7 @@ public class TileLayer : MapLayer
     public TileLayer(TileLayerOptions? options = null, string? id = null)
     {
         Id = string.IsNullOrWhiteSpace(id) ? Guid.NewGuid().ToString("N") : id;
-        RuntimeId = Interlocked.Increment(ref _nextRuntimeId);
+        RuntimeId = AllocateRuntimeId();
         TileLayerOptions value = options ?? new TileLayerOptions();
         ValidateOptions(value);
         TileUrl = value.TileUrl;
@@ -787,7 +788,7 @@ public class TileLayer : MapLayer
         }
     }
 
-    private static bool IsValidSourceZoom(int value) => value is >= 0 and <= 22;
+    internal static bool IsValidSourceZoom(int value) => value is >= 0 and <= 22;
 
     private static void ValidateSourceZoom(int value, string name)
     {
@@ -797,7 +798,7 @@ public class TileLayer : MapLayer
         }
     }
 
-    private static bool IsValidTileSize(int value) => value is >= 1 and <= 4096;
+    internal static bool IsValidTileSize(int value) => value is >= 1 and <= 4096;
 
     private static void ValidateTileSize(int value, string name)
     {
@@ -807,7 +808,7 @@ public class TileLayer : MapLayer
         }
     }
 
-    private static bool IsValidLayerZoom(double value) =>
+    internal static bool IsValidLayerZoom(double value) =>
         double.IsFinite(value) && value is >= 0 and <= 24;
 
     private static void ValidateLayerZoom(double value, string name)
@@ -818,7 +819,7 @@ public class TileLayer : MapLayer
         }
     }
 
-    private static bool IsValidFadeDuration(TimeSpan value) =>
+    internal static bool IsValidFadeDuration(TimeSpan value) =>
         value >= TimeSpan.Zero && double.IsFinite(value.TotalMilliseconds);
 
     private static void ValidateFadeDuration(TimeSpan value, string name)

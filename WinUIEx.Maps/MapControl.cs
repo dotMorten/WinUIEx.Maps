@@ -1032,6 +1032,10 @@ public sealed partial class MapControl : Control
                     renderPlan,
                     tileLayers);
             }
+            else if (layer is TileLayerBase custom)
+            {
+                AddTileSnapshot(custom.CreateSnapshot(), index, animationsEnabled, renderPlan, tileLayers);
+            }
             else if (layer is AzureTileLayer azure && azureToken is not null)
             {
                 foreach (TileLayerSnapshot snapshot in azure.CreateSnapshots(

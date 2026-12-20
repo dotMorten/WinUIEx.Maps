@@ -81,6 +81,14 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem
+                    AutomationProperties.AutomationId="UsgsTopoNavigationItem"
+                    Content="Local Vector Data"
+                    Tag="usgs-topo">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="World" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem
                     AutomationProperties.AutomationId="OpenStreetMapVectorTilesNavigationItem"
                     Content="OpenStreetMap vector tiles"
                     Tag="openstreetmap-vector">

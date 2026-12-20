@@ -36,3 +36,9 @@ DXGI_SWAP_EFFECT
 DXGI_USAGE
 HRESULT
 PCSTR
+CreateCompatibleDC
+CreateFontIndirectW
+SelectObject
+GetGlyphOutlineW
+DeleteObject
+DeleteDC

@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.UI.Xaml;
 using WinUIEx.Maps.Rendering;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Windows.Devices.Geolocation;
 using Windows.Web.Http;
 using Windows.Web.Http.Filters;
 
@@ -12,6 +13,163 @@ namespace WinUIEx.Maps.Tests;
 [TestClass]
 public sealed class TileLayerTests
 {
+    [TestMethod]
+    public void ApplicationTileLayerHasNoTransportProperties()
+    {
+        Type type = typeof(TileLayerBase);
+        Assert.IsTrue(type.IsPublic && type.IsAbstract);
+        Assert.AreEqual(typeof(MapLayer), type.BaseType);
+        foreach (string name in new[] { "Bounds", "TileSize", "MinZoom", "MaxZoom",
+            "MinSourceZoom", "MaxSourceZoom", "FadeDuration" })
+            AssertDependencyProperty(type, name);
+        foreach (string name in new[] { "TileUrl", "StyleUrl", "RequestHeaders", "Subdomains", "IsTMS" })
+            Assert.IsNull(type.GetProperty(name));
+        var factory = type.GetMethod("CreateTileRequestHandler", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        Assert.IsTrue(factory.IsAbstract && factory.IsFamily);
+        Assert.AreEqual(typeof(Func<TileRequest, CancellationToken, ValueTask>), factory.ReturnType);
+    }
+
+    [TestMethod]
+    public async Task HandlerClipsCrossingLinesAndPreservesSeamsWhenSimplifying()
+    {
+        var session = new HandlerTileAcquisitionSession((request, token) =>
+        {
+            var builder = request.CreateVectorTileBuilder();
+            builder.AddLine("line", [
+                new() { Longitude = -0.1, Latitude = -0.01 },
+                new() { Longitude = 0.000001, Latitude = -0.01 },
+                new() { Longitude = 0.1, Latitude = -0.01 },
+            ]);
+            return ValueTask.CompletedTask;
+        }, """{"version":8,"layers":[{"id":"line","type":"line","source-layer":"line","paint":{"line-width":2}}]}""",
+            new TileLayerBounds(-1, -1, 1, 1), 256, 10, 18);
+        Assert.IsFalse(session.IncludesTile(new TileId(14, 0, 0)));
+        var id = new TileId(14, 8192, 8192);
+        Assert.IsTrue(session.IncludesTile(id));
+        var tile = await session.GetVectorTileAsync(id, default);
+        var line = Assert.ContainsSingle(tile.StyleAssets.ResolveLines(tile.Features, id.Zoom).Lines);
+        Assert.AreEqual(2, line.Points.Length);
+        Assert.AreEqual(0d, line.Points[0].X, 1e-9);
+        Assert.AreEqual(1d, line.Points[1].X, 1e-9);
+    }
+
+    [TestMethod]
+    public async Task HandlerResolvesLineAttributesAndLocalRoadLabels()
+    {
+        var session = new HandlerTileAcquisitionSession((request, _) =>
+        {
+            var builder = request.CreateVectorTileBuilder();
+            BasicGeoposition[] path = [new() { Longitude = 1 }, new() { Longitude = 45 }];
+            KeyValuePair<string, string>[] properties = [new("class", "1"), new("name", "Main St")];
+            builder.AddLine("roads", path, properties);
+            properties[0] = new("class", "4");
+            properties[1] = new("name", "");
+            builder.AddLine("roads", path, properties);
+            return ValueTask.CompletedTask;
+        }, """
+        {"version":8,"layers":[
+          {"id":"road","type":"line","source-layer":"roads",
+           "paint":{"line-width":["interpolate",["linear"],["zoom"],0,1,1,["match",["get","class"],"1",7,3],2,12]}},
+          {"id":"name","type":"symbol","source-layer":"roads","filter":["!=","name",""],
+           "layout":{"symbol-placement":"line","text-field":["get","name"],"text-font":["Segoe UI"],"text-size":12}}
+        ]}
+        """, TileLayerBounds.World, 256, 0, 18);
+        var tile = await session.GetVectorTileAsync(new TileId(1, 1, 1), default);
+        var lines = tile.StyleAssets.ResolveLines(tile.Features, 1).Lines;
+        Assert.HasCount(2, lines);
+        Assert.AreEqual(7d, lines[0].Style.Width, 1e-6);
+        Assert.AreEqual(3d, lines[1].Style.Width, 1e-6);
+        var labels = tile.StyleAssets.ResolveSymbols(tile.Features, 1);
+        Assert.IsNotEmpty(tile.SpriteTextures);
+        Assert.IsNotEmpty(labels.Symbols);
+        Assert.IsTrue(labels.Symbols.All(s => s.LinePoints == lines[0].Points));
+    }
+
+    [TestMethod]
+    public void BuilderSimplifiesDenseSegmentsButPreservesCornersAndSeams()
+    {
+        var builder = new VectorTileBuilder(new TileId(1, 1, 1), 256, default);
+        var path = Enumerable.Range(-1, 92)
+            .Select(i => new BasicGeoposition { Longitude = i, Latitude = -10 }).ToList();
+        path.Add(new() { Longitude = 90, Latitude = -30 });
+        builder.AddLine("roads", path.ToArray());
+        var line = Assert.ContainsSingle(Assert.ContainsSingle(builder.Build().Features).Lines);
+        Assert.AreEqual(3, line.Points.Length);
+        Assert.AreEqual(0d, line.Points[0].X, 1e-12);
+        Assert.AreEqual(0.5, line.Points[1].X, 1e-12);
+        Assert.IsGreaterThan(line.Points[1].Y, line.Points[2].Y);
+    }
+
+    [TestMethod]
+    public void BuilderAssignsBoundaryPointsOnceAndTessellatesPolygonHoles()
+    {
+        var west = new VectorTileBuilder(new TileId(1, 0, 1), 256, default);
+        var east = new VectorTileBuilder(new TileId(1, 1, 1), 256, default);
+        west.AddPoint("places", default);
+        east.AddPoint("places", default);
+        east.AddPoint("places", new() { Longitude = 20, Latitude = -5 });
+        Assert.IsEmpty(west.Build().Features);
+        static BasicGeoposition[] Square(double min, double max) =>
+        [
+            new() { Longitude = min, Latitude = -min }, new() { Longitude = max, Latitude = -min },
+            new() { Longitude = max, Latitude = -max }, new() { Longitude = min, Latitude = -max },
+            new() { Longitude = min, Latitude = -min },
+        ];
+        east.AddPolygon("land", [Square(1, 30), Square(5, 10)]);
+        east.AddPolygon("land", [Square(40, 45)]);
+        east.AddPolygon("land", [Square(-30, -10)]);
+        var features = east.Build().Features;
+        Assert.AreEqual(2, features.Single(f => f.GeometryType == VectorTileGeometryType.MultiPoint).Points.Length);
+        var polygons = features.Single(f => f.GeometryType == VectorTileGeometryType.MultiPolygon).Polygons;
+        Assert.AreEqual(2, polygons.Length);
+        Assert.AreEqual(2, polygons[0].Rings.Length);
+        var triangles = polygons[0].FillTriangles;
+        double area = 0;
+        for (int i = 0; i < triangles.Length; i += 3)
+        {
+            var a = triangles[i];
+            var b = triangles[i + 1];
+            var c = triangles[i + 2];
+            area += Math.Abs((b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X)) / 2;
+        }
+        static double Area(VectorTileRing ring) => (ring.Points[2].X - ring.Points[0].X) *
+            (ring.Points[2].Y - ring.Points[0].Y);
+        Assert.AreEqual(Area(polygons[0].Rings[0]) - Area(polygons[0].Rings[1]), area, 1e-12);
+        Assert.ThrowsExactly<InvalidOperationException>(() => east.AddPoint("places", default));
+    }
+
+    [TestMethod]
+    public async Task HandlerReleasesPooledImageWhenCallbackFails()
+    {
+        PooledByteBuffer? image = null;
+        var session = new HandlerTileAcquisitionSession((request, _) =>
+        {
+            byte[] source = [1, 2, 3];
+            request.SetImage(source);
+            source[0] = 4;
+            image = request.Image;
+            CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, image!.Memory.ToArray());
+            throw new InvalidDataException();
+        }, null, TileLayerBounds.World, 256, 0, 18);
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() => session.GetTileAsync(default, default));
+        Assert.IsNotNull(image);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => image.CreateReadStream());
+    }
+
+    [TestMethod]
+    public void TileResponseCannotBeMissingMixedOrReused()
+    {
+        var request = new TileRequest(new TileId(1, 0, 0), 256, true, default);
+        Assert.ThrowsExactly<InvalidOperationException>(request.VerifyResponse);
+        Assert.ThrowsExactly<InvalidOperationException>(() => request.SetImage([1]));
+        request.SetEmpty();
+        request.VerifyResponse();
+        Assert.IsEmpty(request.Features!.Features);
+        Assert.ThrowsExactly<InvalidOperationException>(() => request.CreateVectorTileBuilder());
+        var canceled = new TileRequest(new TileId(0, 0, 0), 256, false, new CancellationToken(true));
+        Assert.ThrowsExactly<OperationCanceledException>(canceled.SetEmpty);
+    }
+
     [TestMethod]
     public void PublicApiHasDocumentedDependencyPropertyShape()
     {

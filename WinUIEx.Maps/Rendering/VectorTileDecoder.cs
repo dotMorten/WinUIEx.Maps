@@ -17,7 +17,7 @@ internal static class VectorTileDecoder
     private const int MaximumValues = 262_144;
     private const int MaximumProperties = 2_000_000;
     private const int MaximumPropertiesPerFeature = 1_024;
-    private const int MaximumPoints = 500_000;
+    internal const int MaximumPoints = 500_000;
     private const int MaximumPolygonTrianglePoints = 1_500_000;
     private const int MaximumLayerNameBytes = 1_024;
     private const int MaximumKeyBytes = 1_024;
@@ -529,7 +529,7 @@ internal static class VectorTileDecoder
         currentRings.Add(new VectorTileRing(points.ToArray()));
     }
 
-    private static void AddCompletedPolygon(
+    internal static void AddCompletedPolygon(
         List<VectorTilePolygon> polygons,
         List<VectorTileRing> rings,
         ref Tess? tessellator,
