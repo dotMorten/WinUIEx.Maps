@@ -5,15 +5,11 @@ namespace WinUIEx.Maps.Localization;
 
 internal static class MapControlResources
 {
-    private static readonly ResourceLoader Loader =
-        new(
-            Path.Combine(
-                AppContext.BaseDirectory,
-                "WinUIEx.Maps.pri"),
-            "WinUIEx.Maps/Resources");
+    private static readonly ResourceMap Resources =
+        new ResourceManager().MainResourceMap.GetSubtree("WinUIEx.Maps/Resources");
 
     internal static string GetString(string resourceId) =>
-        Loader.GetString(resourceId);
+        Resources.GetValue(resourceId).ValueAsString;
 
     internal static string Format(string resourceId, params object[] arguments) =>
         string.Format(

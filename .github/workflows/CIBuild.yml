@@ -29,10 +29,15 @@ jobs:
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         dotnet pack WinUIEx.Maps/WinUIEx.Maps.csproj --no-restore --no-build -c Release
 
-    - name: Publish tests (Native AOT)
+    - name: Publish tests against the packed NuGet (Native AOT)
       run: |
         $env:Path += ";${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
-        dotnet publish .\WinUIEx.Maps.Tests -c Release -p:Platform=x64 -o .\artifacts\NativeTests
+        $version = dotnet msbuild .\WinUIEx.Maps\WinUIEx.Maps.csproj -p:Configuration=Release -getProperty:PackageVersion
+        if ($LASTEXITCODE -ne 0 -or !$version) { throw "Could not determine the Maps package version." }
+        # Let the CI config select a workspace-local package cache.
+        Remove-Item Env:NUGET_PACKAGES -ErrorAction SilentlyContinue
+        dotnet publish .\WinUIEx.Maps.Tests -c Release -p:Platform=x64 -o .\artifacts\NativeTests `
+          -p:MapsPackageVersion=$version -p:RestoreConfigFile="$PWD\.github\NuGet.CI.config"
 
     - name: Run unit tests (Native AOT)
       timeout-minutes: 10

@@ -63,7 +63,8 @@
   </Target>
 
   <ItemGroup>
-    <ProjectReference Include="..\WinUIEx.Maps\WinUIEx.Maps.csproj" />
+    <ProjectReference Include="..\WinUIEx.Maps\WinUIEx.Maps.csproj" Condition="'$(MapsPackageVersion)' == ''" />
+    <PackageReference Include="WinUIEx.Maps" Version="[$(MapsPackageVersion)]" Condition="'$(MapsPackageVersion)' != ''" />
   </ItemGroup>
 
   <ItemGroup>
