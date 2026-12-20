@@ -20,7 +20,7 @@ public sealed class MapElementIdentifyTests
         upper.Query(50, 50, 8, surface, ref all, default);
         lower.Query(50, 50, 8, surface, ref all, default);
         all.Finish();
-        Assert.AreSequenceEqual([0, 1], all.Hits!.Select(hit => hit.LayerIndex));
+        Assert.AreSequenceEqual(new[] { 0, 1 }, all.Hits!.Select(hit => hit.LayerIndex));
         IdentifyQuery tie = new(true);
         upper.Query(50, 50, 8, surface, ref tie, default);
         Layer(0, 55).Query(50, 50, 8, surface, ref tie, default);
@@ -46,12 +46,12 @@ public sealed class MapElementIdentifyTests
         index.Rebuild([first, second]);
         ReadOnlySpan<MapIconSnapshot> rendered = index.GetVisibleForRender(0, 0, 0, 512, 512, 0, 0);
         MapIconSnapshot moved = first with { OrderIndex = 3 };
-        index.Update([new(0, moved)]);
+        index.Update(new MapIconSnapshotUpdate[] { new(0, moved) });
         MapIconSnapshot[] copy = index.CopyForIdentify();
-        index.Update([new(0, first)]);
+        index.Update(new MapIconSnapshotUpdate[] { new(0, first) });
 
-        Assert.AreSequenceEqual([second, moved], copy);
-        Assert.AreSequenceEqual([first, second], rendered.ToArray());
+        Assert.AreSequenceEqual(new[] { second, moved }, copy);
+        Assert.AreSequenceEqual(new[] { first, second }, rendered.ToArray());
     }
 
     [TestMethod]
@@ -76,7 +76,7 @@ public sealed class MapElementIdentifyTests
 
         IdentifyQuery overlap = new(topOnly: false);
         source.Query(75, 25, ref overlap);
-        Assert.AreSequenceEqual([2, 3, 8], overlap.Hits!.Select(hit => hit.ElementIndex));
+        Assert.AreSequenceEqual(new[] { 2, 3, 8 }, overlap.Hits!.Select(hit => hit.ElementIndex));
 
         IdentifyQuery outsideTriangle = new(topOnly: true);
         source.Query(85, 35, ref outsideTriangle);
@@ -89,7 +89,7 @@ public sealed class MapElementIdentifyTests
         MapElementIdentifySource source = new(256, 256);
         MapGeometrySnapshot line = new() { IsEnabled = true, ElementIndex = 1 };
         MapScreenPoint[] triangles = MapGeometryOperations.ExpandStrokeTriangles(
-            [new(new(10, 40), new(60, 40)), new(new(70, 40), new(120, 40))], 8);
+            new MapScreenSegment[] { new(new(10, 40), new(60, 40)), new(new(70, 40), new(120, 40)) }, 8);
         source.AddTriangles(line, triangles);
         source.AddTriangles(line with { IsEnabled = false, ElementIndex = 2 }, triangles);
 

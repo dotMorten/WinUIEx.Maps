@@ -187,15 +187,15 @@ public sealed class TileLayerTests
         Assert.IsFalse(typeof(TileLayer).IsSealed);
         ConstructorInfo constructor = Assert.ContainsSingle(typeof(TileLayer).GetConstructors());
         ParameterInfo[] parameters = constructor.GetParameters();
-        Assert.AreSequenceEqual([typeof(TileLayerOptions), typeof(string)], parameters.Select(p => p.ParameterType));
+        Assert.AreSequenceEqual(new[] { typeof(TileLayerOptions), typeof(string) }, parameters.Select(p => p.ParameterType));
         foreach (var parameter in parameters)
         {
             Assert.IsTrue(parameter.IsOptional);
         }
         Assert.AreSequenceEqual(
-            ["TileUrl", "StyleUrl", "RequestHeaders", "Bounds", "IsTMS",
+            new[] { "TileUrl", "StyleUrl", "RequestHeaders", "Bounds", "IsTMS",
              "MaxSourceZoom", "MinSourceZoom", "Subdomains", "TileSize",
-             "MinZoom", "MaxZoom", "FadeDuration"],
+             "MinZoom", "MaxZoom", "FadeDuration" },
             typeof(TileLayer)
                 .GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
                 .Where(property => property.CanWrite)
@@ -266,7 +266,7 @@ public sealed class TileLayerTests
         Assert.AreEqual(24, options.MaxZoom);
         Assert.Contains(nameof(MapStyle.Blank), Enum.GetNames<MapStyle>());
         Assert.AreSequenceEqual(
-            [
+            new[] {
                 nameof(MapStyle.RoadRaster),
                 nameof(MapStyle.GrayscaleDarkRaster),
                 nameof(MapStyle.Satellite),
@@ -281,7 +281,7 @@ public sealed class TileLayerTests
                 nameof(MapStyle.Road),
                 nameof(MapStyle.GrayscaleDark),
                 nameof(MapStyle.RoadShadedRelief),
-            ],
+            },
             Enum.GetNames<MapStyle>());
         Assert.AreEqual(
             0,
@@ -444,10 +444,10 @@ public sealed class TileLayerTests
         LayerRenderSnapshot[] plan = builder.Build();
 
         Assert.AreSequenceEqual(
-            [LayerRenderKind.RasterTiles, LayerRenderKind.MapElements,
-             LayerRenderKind.RasterTiles, LayerRenderKind.MapElements],
+            new[] { LayerRenderKind.RasterTiles, LayerRenderKind.MapElements,
+             LayerRenderKind.RasterTiles, LayerRenderKind.MapElements },
             plan.Select(item => item.Kind));
-        Assert.AreSequenceEqual([0, 1, 2, 3], plan.Select(item => item.LayerIndex));
+        Assert.AreSequenceEqual(new[] { 0, 1, 2, 3 }, plan.Select(item => item.LayerIndex));
     }
 
     [TestMethod]
@@ -502,7 +502,7 @@ public sealed class TileLayerTests
         Assert.AreEqual(raster.RuntimeId, publication.RenderPlan[1].RuntimeId);
         Assert.AreEqual(0, publication.RenderPlan[1].LayerIndex);
         Assert.AreEqual(1, publication.RenderPlan[2].LayerIndex);
-        Assert.AreSequenceEqual([azure.RuntimeId, raster.RuntimeId],
+        Assert.AreSequenceEqual(new long[] { azure.RuntimeId, raster.RuntimeId },
             publication.RasterLayers.Select(layer => layer.RuntimeId));
         Assert.AreEqual(publicPlan[0], publication.RenderPlan[1]);
     }

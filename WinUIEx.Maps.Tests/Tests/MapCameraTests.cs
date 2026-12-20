@@ -143,12 +143,12 @@ public sealed class MapCameraTests
 
         Assert.AreEqual(1, scene.TileZoom);
         Assert.AreSequenceEqual(
-            [
+            new[] {
                 new TileId(1, 0, 0),
                 new TileId(1, 1, 0),
                 new TileId(1, 0, 1),
                 new TileId(1, 1, 1),
-            ],
+            },
             scene.RequiredTiles);
     }
 

@@ -920,7 +920,7 @@ public sealed class VectorStyleTests
         Assert.IsTrue(symbol.IsClosedLine);
         Assert.AreSame(polygon.Polygons[0].Rings[0].Points, symbol.LinePoints);
         var placements = MapRenderer.ProjectVectorSymbols(
-            [symbol], new VisibleTile(new TileId(0, 0, 0), 0, 0, 0, 100), 100, 100, 0, 0);
+            new[] { symbol }, new VisibleTile(new TileId(0, 0, 0), 0, 0, 0, 100), 100, 100, 0, 0);
         Assert.IsTrue(placements.Any(p => Math.Abs(p.Left + p.Width / 2 - 20) < 0.01 &&
             p.Top > 30 && p.Top < 60), "The closing (left) edge must contain pattern instances.");
     }
@@ -990,7 +990,7 @@ public sealed class VectorStyleTests
         Assert.AreEqual(1, pattern.Height, 0.000001);
         Assert.AreEqual(2, pattern.LineSpacing, 0.000001);
         Assert.IsTrue(pattern.ContinuousLinePlacement);
-        Assert.AreSequenceEqual([8d, 4d], dashed.Style.DashArray!);
+        Assert.AreSequenceEqual(new double[] { 8d, 4d }, dashed.Style.DashArray!);
         Assert.HasCount(2, lines.Lines);
     }
 
@@ -1505,7 +1505,7 @@ public sealed class VectorStyleTests
         Assert.IsFalse(tracker.Add(10, -1));
         Assert.IsFalse(tracker.Add(20, -1));
         Assert.IsEmpty(tracker.RemoveSource(10));
-        Assert.AreSequenceEqual([-1L], tracker.RemoveSource(20));
+        Assert.AreSequenceEqual(new long[] { -1L }, tracker.RemoveSource(20));
     }
 
     [TestMethod]

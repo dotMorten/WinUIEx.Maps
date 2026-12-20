@@ -140,8 +140,8 @@ public sealed class AzureLayerApiTests
         VectorTileFeature line = new("road", VectorTileGeometryType.LineString, [], [],
             [new([new(0.6, 0.1), new(0.8, 0.9)])], []);
         IncidentSpatialIndex index = new(new([point, line]));
-        Assert.AreSequenceEqual([point], index.Query(0.19, 0.29, 0.21, 0.31).ToArray());
-        Assert.AreSequenceEqual([line], index.Query(0.65, 0.4, 0.75, 0.5).ToArray());
+        Assert.AreSequenceEqual(new[] { point }, index.Query(0.19, 0.29, 0.21, 0.31).ToArray());
+        Assert.AreSequenceEqual(new[] { line }, index.Query(0.65, 0.4, 0.75, 0.5).ToArray());
         Assert.AreEqual(0, index.Query(0.9, 0.9, 1, 1).Count());
         Assert.AreEqual(4d, MapRenderer.IncidentSegmentDistanceSquared(5, 2, new(0, 0), new(10, 0)));
         Assert.AreEqual(25d, MapRenderer.IncidentSegmentDistanceSquared(3, 4, new(0, 0), new(0, 0)));

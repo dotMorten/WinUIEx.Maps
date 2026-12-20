@@ -52,7 +52,7 @@ public sealed class VectorTileDecoderTests
         Assert.AreEqual("transit", feature.SourceLayer);
         Assert.AreEqual(VectorTileGeometryType.MultiPoint, feature.GeometryType);
         Assert.AreSequenceEqual(
-            [new VectorTilePoint(0.25, 0.5), new VectorTilePoint(0.5, 0.25)],
+            new[] { new VectorTilePoint(0.25, 0.5), new VectorTilePoint(0.5, 0.25) },
             feature.Points);
         AssertProperty(feature, "name", VectorTileValueKind.String, "station");
         AssertProperty(feature, "float", VectorTileValueKind.Float, 1.25);
@@ -63,10 +63,10 @@ public sealed class VectorTileDecoderTests
         AssertProperty(feature, "bool", VectorTileValueKind.Bool, true);
         Assert.AreEqual(VectorTileGeometryType.LineString, line.GeometryType);
         Assert.AreSequenceEqual(
-            [
+            new[] {
                 new VectorTilePoint(0.25, 0.25),
                 new VectorTilePoint(0.5, 0.25),
-            ],
+            },
             Assert.ContainsSingle(line.Lines).Points);
         Assert.AreEqual(1, decoded.LineCount);
         Assert.AreEqual(2, decoded.LinePointCount);
@@ -93,13 +93,13 @@ public sealed class VectorTileDecoderTests
         Assert.AreEqual(VectorTileGeometryType.MultiLineString, feature.GeometryType);
         Assert.HasCount(2, feature.Lines);
         Assert.AreSequenceEqual(
-            [new VectorTilePoint(100d / 4096, 200d / 4096),
-             new VectorTilePoint(300d / 4096, 400d / 4096)],
+            new[] { new VectorTilePoint(100d / 4096, 200d / 4096),
+             new VectorTilePoint(300d / 4096, 400d / 4096) },
             feature.Lines[0].Points);
         Assert.AreSequenceEqual(
-            [new VectorTilePoint(500d / 4096, 600d / 4096),
+            new[] { new VectorTilePoint(500d / 4096, 600d / 4096),
              new VectorTilePoint(700d / 4096, 800d / 4096),
-             new VectorTilePoint(900d / 4096, 1000d / 4096)],
+             new VectorTilePoint(900d / 4096, 1000d / 4096) },
             feature.Lines[1].Points);
     }
 
@@ -325,7 +325,7 @@ public sealed class VectorTileDecoderTests
 
         VectorSymbolPlacement placement = Assert.ContainsSingle(
             MapRenderer.ProjectVectorSymbols(
-                [symbol],
+                new[] { symbol },
                 tile,
                 640,
                 480,
@@ -348,7 +348,7 @@ public sealed class VectorTileDecoderTests
             256);
 
         Assert.IsEmpty(MapRenderer.ProjectVectorSymbols(
-            [new VectorTileSymbol(0, 0.5, 0.5, -1, 16, 16, 0, 0)],
+            new[] { new VectorTileSymbol(0, 0.5, 0.5, -1, 16, 16, 0, 0) },
             tile,
             640,
             480,
@@ -416,7 +416,7 @@ public sealed class VectorTileDecoderTests
             new VectorTilePoint(0.9, 0.5),
         ];
         VectorSymbolPlacement[] repeated = MapRenderer.ProjectVectorSymbols(
-            [new VectorTileSymbol(
+            new VectorTileSymbol[] { new VectorTileSymbol(
                 3,
                 0,
                 0,
@@ -429,7 +429,7 @@ public sealed class VectorTileDecoderTests
                 default,
                 7,
                 forward,
-                100)],
+                100) },
             tile,
             640,
             480,
@@ -437,7 +437,7 @@ public sealed class VectorTileDecoderTests
             0);
         VectorSymbolPlacement reversed = Assert.ContainsSingle(
             MapRenderer.ProjectVectorSymbols(
-                [new VectorTileSymbol(
+                new VectorTileSymbol[] { new VectorTileSymbol(
                     3,
                     0,
                     0,
@@ -450,7 +450,7 @@ public sealed class VectorTileDecoderTests
                     default,
                     8,
                     forward.Reverse().ToArray(),
-                    500)],
+                    500) },
                 tile,
                 640,
                 480,
@@ -479,7 +479,7 @@ public sealed class VectorTileDecoderTests
             new VectorTilePoint(0.9, 0.5),
         ];
         VectorSymbolPlacement[] placements = MapRenderer.ProjectVectorSymbols(
-            [
+            new[] {
                 new VectorTileSymbol(
                     3, 0, 0, -1, 100, 20, 0, 0,
                     LinePoints: path,
@@ -499,7 +499,7 @@ public sealed class VectorTileDecoderTests
                     LinePoints: path,
                     LineSpacing: 100,
                     SymbolGroupId: 42),
-            ],
+            },
             tile,
             640,
             480,
@@ -531,7 +531,7 @@ public sealed class VectorTileDecoderTests
             new VectorTilePoint(0.5, 0.9),
         ];
         VectorSymbolPlacement[] placements = MapRenderer.ProjectVectorSymbols(
-            [
+            new[] {
                 new VectorTileSymbol(
                     3, 0, 0, -1, 40, 20, 0, 0,
                     LinePoints: path,
@@ -554,7 +554,7 @@ public sealed class VectorTileDecoderTests
                     LineSpacing: 500,
                     SymbolGroupId: 42,
                     ViewportAligned: true),
-            ],
+            },
             tile,
             640,
             480,
@@ -586,7 +586,7 @@ public sealed class VectorTileDecoderTests
             50,
             256);
         VectorSymbolPlacement[] placements = MapRenderer.ProjectVectorSymbols(
-            [new VectorTileSymbol(
+            new[] { new VectorTileSymbol(
                 3,
                 0,
                 0,
@@ -601,14 +601,14 @@ public sealed class VectorTileDecoderTests
                     new VectorTilePoint(0.9, 0.5),
                 ],
                 LineSpacing: 20,
-                ContinuousLinePlacement: true)],
+                ContinuousLinePlacement: true) },
             tile,
             640,
             480,
             0,
             0);
         VectorSymbolPlacement reversed = MapRenderer.ProjectVectorSymbols(
-            [new VectorTileSymbol(
+            new[] { new VectorTileSymbol(
                 3,
                 0,
                 0,
@@ -623,7 +623,7 @@ public sealed class VectorTileDecoderTests
                     new VectorTilePoint(0.1, 0.5),
                 ],
                 LineSpacing: 20,
-                ContinuousLinePlacement: true)],
+                ContinuousLinePlacement: true) },
             tile,
             640,
             480,
@@ -704,7 +704,7 @@ public sealed class VectorTileDecoderTests
         ];
         VectorSymbolPlacement reversed = Assert.ContainsSingle(
             MapRenderer.ProjectVectorSymbols(
-                [new VectorTileSymbol(
+                new[] { new VectorTileSymbol(
                     3,
                     0,
                     0,
@@ -716,7 +716,7 @@ public sealed class VectorTileDecoderTests
                     VectorSymbolKind.Text,
                     LinePoints: reversedPath,
                     LineSpacing: 500,
-                    KeepUpright: false)],
+                    KeepUpright: false) },
                 tile,
                 640,
                 480,
@@ -765,14 +765,14 @@ public sealed class VectorTileDecoderTests
             0);
 
         Assert.ContainsSingle(MapRenderer.ProjectVectorSymbols(
-            [crossing],
+            new[] { crossing },
             tile,
             640,
             480,
             0,
             0));
         Assert.ContainsSingle(MapRenderer.ProjectVectorSymbols(
-            [crossing with { Layout = crossing.Layout with { AvoidEdges = true } }],
+            new[] { crossing with { Layout = crossing.Layout with { AvoidEdges = true } } },
             tile,
             640,
             480,
@@ -841,7 +841,7 @@ public sealed class VectorTileDecoderTests
         MapRenderer.AssignSymbolCollisionGroups(rightLabel, ref nextGroup);
 
         MapRenderer.LabelCollisionResult result = MapRenderer.ResolveLabelCollisions(
-            [.. leftLabel, .. rightLabel]);
+            leftLabel.Concat(rightLabel).ToArray());
 
         Assert.AreEqual(7, leftLabel.Length);
         Assert.AreEqual(7, rightLabel.Length);
@@ -854,7 +854,7 @@ public sealed class VectorTileDecoderTests
     {
         MapRenderer.LabelCollisionResult withoutPadding =
             MapRenderer.ResolveLabelCollisions(
-            [
+            new VectorSymbolPlacement[] {
                 new(
                     2, -1, 0, 0, 10, 10,
                     CollisionGroup: 1,
@@ -863,10 +863,10 @@ public sealed class VectorTileDecoderTests
                     2, -2, 12, 0, 10, 10,
                     CollisionGroup: 2,
                     CollisionPadding: 0),
-            ]);
+            });
         MapRenderer.LabelCollisionResult withPadding =
             MapRenderer.ResolveLabelCollisions(
-            [
+            new VectorSymbolPlacement[] {
                 new(
                     2, -1, 0, 0, 10, 10,
                     CollisionGroup: 1,
@@ -875,7 +875,7 @@ public sealed class VectorTileDecoderTests
                     2, -2, 12, 0, 10, 10,
                     CollisionGroup: 2,
                     CollisionPadding: 2),
-            ]);
+            });
 
         Assert.AreEqual(0, withoutPadding.SuppressedLabelCount);
         Assert.AreEqual(1, withPadding.SuppressedLabelCount);
@@ -944,8 +944,8 @@ public sealed class VectorTileDecoderTests
             50,
             256);
         MapScreenPoint[] projected = MapRenderer.ProjectVectorLine(
-            [new VectorTilePoint(0.25, 0.5),
-             new VectorTilePoint(0.75, 0.5)],
+            new[] { new VectorTilePoint(0.25, 0.5),
+             new VectorTilePoint(0.75, 0.5) },
             tile,
             640,
             480,
@@ -953,7 +953,7 @@ public sealed class VectorTileDecoderTests
             0);
 
         Assert.AreSequenceEqual(
-            [new MapScreenPoint(164, 178), new MapScreenPoint(292, 178)],
+            new[] { new MapScreenPoint(164, 178), new MapScreenPoint(292, 178) },
             projected);
         MapScreenPoint[] triangles = MapRenderer.ExpandVectorLineTriangles(
             projected,
@@ -1023,14 +1023,14 @@ public sealed class VectorTileDecoderTests
             [10, 5]);
 
         MapScreenPoint[] segmented = MapRenderer.ExpandVectorLineTriangles(
-            [new MapScreenPoint(0, 0),
+            new[] { new MapScreenPoint(0, 0),
              new MapScreenPoint(8, 0),
-             new MapScreenPoint(20, 0)],
+             new MapScreenPoint(20, 0) },
             style,
             100,
             100);
         Assert.AreSequenceEqual(
-            [0d, 8d, 10d, 15d, 20d],
+            new double[] { 0d, 8d, 10d, 15d, 20d },
             segmented.Select(point => point.X).Distinct().Order().ToArray());
     }
 
@@ -1038,7 +1038,7 @@ public sealed class VectorTileDecoderTests
     public void VectorLineOffsetMovesToTheRightOfPathDirection()
     {
         MapScreenPoint[] triangles = MapRenderer.ExpandVectorLineTriangles(
-            [new MapScreenPoint(0, 10), new MapScreenPoint(20, 10)],
+            new[] { new MapScreenPoint(0, 10), new MapScreenPoint(20, 10) },
             new VectorLineStyle(
                 Vector4.One,
                 2,
@@ -1056,7 +1056,7 @@ public sealed class VectorTileDecoderTests
     public void VectorLineGapWidthCreatesTwoCasingBands()
     {
         MapScreenPoint[] triangles = MapRenderer.ExpandVectorLineTriangles(
-            [new MapScreenPoint(0, 10), new MapScreenPoint(20, 10)],
+            new[] { new MapScreenPoint(0, 10), new MapScreenPoint(20, 10) },
             new VectorLineStyle(
                 Vector4.One,
                 2,
@@ -1067,7 +1067,7 @@ public sealed class VectorTileDecoderTests
             100);
 
         Assert.AreSequenceEqual(
-            [6d, 8d, 12d, 14d],
+            new double[] { 6d, 8d, 12d, 14d },
             triangles.Select(point => point.Y).Distinct().Order().ToArray());
     }
 
@@ -1076,9 +1076,9 @@ public sealed class VectorTileDecoderTests
     {
         MapScreenPoint join = new(10, 10);
         MapScreenPoint[] triangles = MapRenderer.ExpandVectorLineTriangles(
-            [new MapScreenPoint(0, 10),
+            new[] { new MapScreenPoint(0, 10),
              join,
-             new MapScreenPoint(10, 20)],
+             new MapScreenPoint(10, 20) },
             new VectorLineStyle(
                 Vector4.One,
                 4,
@@ -1095,7 +1095,7 @@ public sealed class VectorTileDecoderTests
     public void VectorLineMiterLimitStillFallsBackToBevel()
     {
         MapScreenPoint[] triangles = MapRenderer.ExpandVectorLineTriangles(
-            [new(0, 10), new(10, 10), new(10, 20)],
+            new MapScreenPoint[] { new(0, 10), new(10, 10), new(10, 20) },
             new(Vector4.One, 4, VectorLineCap.Butt, VectorLineJoin.Miter, MiterLimit: 1),
             100, 100);
 
@@ -1128,7 +1128,7 @@ public sealed class VectorTileDecoderTests
     {
         MapRenderer.VectorLineStyleBatchMetrics metrics =
             MapRenderer.GetVectorLineStyleBatchMetrics(
-                [new MapScreenPoint(0, 20), new MapScreenPoint(256, 20)],
+                new[] { new MapScreenPoint(0, 20), new MapScreenPoint(256, 20) },
                 new VectorLineStyle(
                     Vector4.One,
                     4,
@@ -1246,18 +1246,18 @@ public sealed class VectorTileDecoderTests
             256);
 
         MapScreenPoint[] projected = MapRenderer.ProjectVectorPolygonTriangles(
-            [new VectorTilePoint(0.25, 0.25),
+            new[] { new VectorTilePoint(0.25, 0.25),
              new VectorTilePoint(0.75, 0.25),
-             new VectorTilePoint(0.5, 0.75)],
+             new VectorTilePoint(0.5, 0.75) },
             tile,
             640,
             480,
             0,
             0);
         MapScreenPoint[] culled = MapRenderer.ProjectVectorPolygonTriangles(
-            [new VectorTilePoint(0, 0),
+            new[] { new VectorTilePoint(0, 0),
              new VectorTilePoint(1, 0),
-             new VectorTilePoint(0, 1)],
+             new VectorTilePoint(0, 1) },
             tile with { Left = 1000, Top = 1000 },
             640,
             480,
@@ -1265,9 +1265,9 @@ public sealed class VectorTileDecoderTests
             0);
 
         Assert.AreSequenceEqual(
-            [new MapScreenPoint(164, 114),
+            new[] { new MapScreenPoint(164, 114),
              new MapScreenPoint(292, 114),
-             new MapScreenPoint(228, 242)],
+             new MapScreenPoint(228, 242) },
             projected);
         Assert.IsEmpty(culled);
     }
@@ -1283,11 +1283,11 @@ public sealed class VectorTileDecoderTests
             256);
 
         MapScreenPoint[] projected = MapRenderer.ProjectVectorPolygonTriangles(
-            [
+            new[] {
                 new VectorTilePoint(-2, -2),
                 new VectorTilePoint(3, -2),
                 new VectorTilePoint(0.5, 3),
-            ],
+            },
             tile,
             640,
             480,
@@ -1323,12 +1323,12 @@ public sealed class VectorTileDecoderTests
             256);
         MapScreenPoint[] triangles =
             MapRenderer.ExpandVectorPolygonOutlineTriangles(
-            [new VectorTileRing(
+            new[] { new VectorTileRing(
                 [new VectorTilePoint(0.25, 0.25),
                  new VectorTilePoint(0.75, 0.25),
                  new VectorTilePoint(0.75, 0.75),
                  new VectorTilePoint(0.25, 0.75),
-                 new VectorTilePoint(0.25, 0.25)])],
+                 new VectorTilePoint(0.25, 0.25)]) },
             tile,
             640,
             480,
@@ -1358,13 +1358,13 @@ public sealed class VectorTileDecoderTests
 
         Vector2 leftCoordinate =
             MapRenderer.GetVectorPolygonPatternTextureCoordinates(
-                [new VectorTilePoint(1, 0.5)],
+                new[] { new VectorTilePoint(1, 0.5) },
                 left,
                 10,
                 6)[0];
         Vector2 rightCoordinate =
             MapRenderer.GetVectorPolygonPatternTextureCoordinates(
-                [new VectorTilePoint(0, 0.5)],
+                new[] { new VectorTilePoint(0, 0.5) },
                 right,
                 10,
                 6)[0];
@@ -1383,12 +1383,12 @@ public sealed class VectorTileDecoderTests
     public void SymbolBatchesPreserveConsecutiveSortOrder()
     {
         VectorSymbolBatch[] batches = MapRenderer.BatchVectorSymbolsByTexture(
-        [
+        new VectorSymbolPlacement[] {
             new(5, -2, 30, 0, 10, 10),
             new(4, -2, 0, 0, 10, 10),
             new(4, -1, 10, 0, 10, 10),
             new(4, -2, 20, 0, 10, 10),
-        ]);
+        });
 
         Assert.AreEqual(4, batches.Length);
         Assert.AreEqual(4, batches[0].StyleLayerOrder);
@@ -1409,18 +1409,18 @@ public sealed class VectorTileDecoderTests
         VectorIconPaint paint = new(new Vector4(0.2f, 0.1f, 0.05f, 0.5f), true);
         VectorSymbolPlacement placement = Assert.ContainsSingle(
             MapRenderer.ProjectVectorSymbols(
-                [new VectorTileSymbol(
+                new[] { new VectorTileSymbol(
                     3, 0.5, 0.5, -10, 20, 10, 0, 0,
                     Rotation: Math.PI / 3,
                     IconPaint: paint,
-                    SortKey: 4)],
+                    SortKey: 4) },
                 new VisibleTile(new TileId(2, 1, 1), 1, 100, 50, 256),
                 640,
                 480,
                 0,
                 0));
         VectorSymbolBatch batch = Assert.ContainsSingle(
-            MapRenderer.BatchVectorSymbolsByTexture([placement]));
+            MapRenderer.BatchVectorSymbolsByTexture(new[] { placement }));
 
         Assert.AreEqual(Math.PI / 3, placement.Rotation, 0.000001);
         Assert.AreEqual(4, placement.SortKey);
@@ -1472,7 +1472,7 @@ public sealed class VectorTileDecoderTests
     {
         MapRenderer.LabelCollisionResult result =
             MapRenderer.ResolveLabelCollisions(
-            [
+            new VectorSymbolPlacement[] {
                 new(
                     2, -1, 0, 0, 20, 20,
                     CollisionGroup: 10,
@@ -1487,7 +1487,7 @@ public sealed class VectorTileDecoderTests
                     SortKey: 20,
                     AllowOverlap: true,
                     IgnorePlacement: true),
-            ]);
+            });
 
         Assert.IsFalse(result.AcceptedGroups.Contains(10));
         Assert.IsTrue(result.AcceptedGroups.Contains(20));
@@ -1511,7 +1511,7 @@ public sealed class VectorTileDecoderTests
             textureId => textureId == -2,
             out int pendingGlyphCount);
 
-        Assert.AreSequenceEqual([10L], incomplete);
+        Assert.AreSequenceEqual(new long[] { 10L }, incomplete);
         Assert.AreEqual(1, pendingGlyphCount);
     }
 
@@ -1520,7 +1520,7 @@ public sealed class VectorTileDecoderTests
     {
         MapRenderer.LabelCollisionResult result =
             MapRenderer.ResolveLabelCollisions(
-            [
+            new VectorSymbolPlacement[] {
                 new(
                     2, -1, 0, 0, 8, 10, VectorSymbolKind.Text, default, 0, 10),
                 new(
@@ -1530,7 +1530,7 @@ public sealed class VectorTileDecoderTests
                 new(
                     1, -4, 30, 0, 8, 10, VectorSymbolKind.Text, default, 0, 30),
                 new(0, -5, 4, 0, 8, 10),
-            ]);
+            });
 
         Assert.AreEqual(3, result.CandidateLabelCount);
         Assert.AreEqual(1, result.SuppressedLabelCount);
@@ -1559,7 +1559,7 @@ public sealed class VectorTileDecoderTests
             textureId => textureId is -1 or -3 or -4,
             out int pendingGlyphCount);
 
-        Assert.AreSequenceEqual([10L], incomplete);
+        Assert.AreSequenceEqual(new long[] { 10L }, incomplete);
         Assert.AreEqual(2, pendingGlyphCount);
     }
 

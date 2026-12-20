@@ -25,11 +25,11 @@ internal sealed class MapboxVectorTileBuilder
 
     internal MapboxVectorTileBuilder AddLine(
         string sourceLayer,
-        IReadOnlyList<TestTilePoint> points,
+        TestTilePoint[] points,
         IReadOnlyDictionary<string, object>? properties = null)
     {
         ArgumentNullException.ThrowIfNull(points);
-        if (points.Count < 2)
+        if (points.Length < 2)
         {
             throw new ArgumentException(
                 "A vector-tile line requires at least two points.",
@@ -45,11 +45,11 @@ internal sealed class MapboxVectorTileBuilder
 
     internal MapboxVectorTileBuilder AddPolygon(
         string sourceLayer,
-        IReadOnlyList<IReadOnlyList<TestTilePoint>> rings,
+        TestTilePoint[][] rings,
         IReadOnlyDictionary<string, object>? properties = null)
     {
         ArgumentNullException.ThrowIfNull(rings);
-        if (rings.Count == 0 || rings.Any(ring => ring.Count < 3))
+        if (rings.Length == 0 || rings.Any(ring => ring.Length < 3))
         {
             throw new ArgumentException(
                 "A vector-tile polygon requires rings of at least three points.",

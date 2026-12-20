@@ -189,7 +189,7 @@ public sealed class GeometryIdentifyTests
         IIdentifySource source;
         using (MapRenderer.NativeGeometryBuffer buffer = new())
         {
-            var bands = MapRenderer.ExpandVectorLineTriangles([new(10, 50), new(90, 50)], style, 100, 100);
+            var bands = MapRenderer.ExpandVectorLineTriangles(new MapScreenPoint[] { new(10, 50), new(90, 50) }, style, 100, 100);
             MapRenderer.FeatureRuns runs = new();
             foreach (var point in bands)
                 buffer.Add(point);
@@ -225,7 +225,7 @@ public sealed class GeometryIdentifyTests
         using MapRenderer.NativeGeometryBuffer buffer = new();
         VisibleTile tile = new(default, 0, 175, 120, 40);
         var triangle = MapRenderer.ProjectVectorPolygonTriangles(
-            [new(0, 0), new(0, 1), new(1, 0)], tile, 600, 400, 0, 52);
+            new VectorTilePoint[] { new(0, 0), new(0, 1), new(1, 0) }, tile, 600, 400, 0, 52);
         foreach (var point in triangle)
             buffer.Add(point);
         MapRenderer.FeatureRuns runs = new();

@@ -450,7 +450,7 @@ public sealed class WindowsMapsSampleUITests
                 service.RouteCompletion!.SetException(new RequestFailedException(503, "private"));
             else
                 service.RouteCompletion!.SetResult(outcome == "empty" ? null :
-                    new MapRoute([service.RouteOrigin!, service.RouteDestination!], [new RouteStep("Head north", 47.6, -122.33)], 1500, 300));
+                    new MapRoute(new[] { service.RouteOrigin!, service.RouteDestination! }, new[] { new RouteStep("Head north", 47.6, -122.33) }, 1500, 300));
             await WaitAsync(() => progress.Visibility == Visibility.Collapsed && button.IsEnabled);
             Assert.IsFalse(progress.IsIndeterminate);
             if (outcome is "failure" or "empty")
@@ -1369,7 +1369,7 @@ public sealed class WindowsMapsSampleUITests
     {
         private List<Place> _items;
 
-        internal MemoryFavoritesStore(IEnumerable<Place>? items = null) => _items = items?.ToList() ?? [];
+        internal MemoryFavoritesStore(Place[]? items = null) => _items = items?.ToList() ?? [];
 
         public IReadOnlyList<Place> Load() => _items.ToArray();
 
@@ -1397,7 +1397,7 @@ public sealed class WindowsMapsSampleUITests
         public Task<IReadOnlyList<Place>> SearchAsync(string query, CancellationToken cancellationToken, SearchArea? area = null)
         {
             LastSearchArea = area;
-            return Task.FromResult<IReadOnlyList<Place>>([query == "Portland" ? new Place("Portland", "Portland, OR", 45.52, -122.67) : Place]);
+            return Task.FromResult<IReadOnlyList<Place>>(new[] { query == "Portland" ? new Place("Portland", "Portland, OR", 45.52, -122.67) : Place });
         }
         public Task<Place?> ReverseGeocodeAsync(double latitude, double longitude, CancellationToken cancellationToken)
         {
@@ -1415,7 +1415,7 @@ public sealed class WindowsMapsSampleUITests
             RouteToken = cancellationToken;
             if (RouteCompletion is not null) return await RouteCompletion.Task;
             await Task.Delay(100, cancellationToken);
-            return new MapRoute([origin, destination], [new RouteStep("Head north", origin.Latitude, origin.Longitude)], 1500, 300);
+            return new MapRoute(new[] { origin, destination }, new[] { new RouteStep("Head north", origin.Latitude, origin.Longitude) }, 1500, 300);
         }
 
     }

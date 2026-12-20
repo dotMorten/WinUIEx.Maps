@@ -308,7 +308,7 @@ public sealed class MapElementTests
 
         elements.RemoveRange(1, 2);
 
-        Assert.AreSequenceEqual([first], elements);
+        Assert.AreSequenceEqual(new MapElement[] { first }, elements);
         NotifyCollectionChangedEventArgs change = Assert.ContainsSingle(changes);
         Assert.AreEqual(NotifyCollectionChangedAction.Remove, change.Action);
         Assert.AreEqual(2, change.OldItems?.Count);
@@ -352,7 +352,7 @@ public sealed class MapElementTests
             .ToArray();
         index.Rebuild(icons);
         var previous = index.GetVisibleForRender(0, 0, 3, 512, 512, 0, 0);
-        index.Update([new(64, icons[64] with { Longitude = -10 })]);
+        index.Update(new MapIconSnapshotUpdate[] { new(64, icons[64] with { Longitude = -10 }) });
         Assert.AreEqual(10d, previous[64].Longitude, "An update must not mutate the renderer's active span.");
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 10; i++)
@@ -376,7 +376,7 @@ public sealed class MapElementTests
 
         MapIconSnapshot[] visible = index.GetVisible(0, 0, 10, 512, 512);
 
-        Assert.AreSequenceEqual([nearby], visible);
+        Assert.AreSequenceEqual(new[] { nearby }, visible);
     }
 
     [TestMethod]
@@ -388,10 +388,10 @@ public sealed class MapElementTests
         index.Rebuild([nearby, moved]);
         moved = moved with { Longitude = 0.01 };
 
-        index.Update([new MapIconSnapshotUpdate(1, moved)]);
+        index.Update(new[] { new MapIconSnapshotUpdate(1, moved) });
 
         Assert.AreSequenceEqual(
-            [nearby, moved],
+            new[] { nearby, moved },
             index.GetVisible(0, 0, 10, 512, 512));
     }
 
@@ -404,7 +404,7 @@ public sealed class MapElementTests
 
         MapIconSnapshot[] visible = index.GetVisible(3.6, 0, 0, 221.44, 1);
 
-        Assert.AreSequenceEqual([icon], visible);
+        Assert.AreSequenceEqual(new[] { icon }, visible);
     }
 
     [TestMethod]

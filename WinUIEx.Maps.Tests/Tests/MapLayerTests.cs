@@ -150,7 +150,7 @@ public sealed class MapLayerTests
 
         MapIconSnapshot[] visible = index.GetVisible(0, 0, 10, 512, 512);
 
-        Assert.AreSequenceEqual([bottom, middle, top], visible);
+        Assert.AreSequenceEqual(new[] { bottom, middle, top }, visible);
         Assert.AreEqual(
             3,
             visible.Select(icon => (icon.LayerIndex, icon.TextureId)).Distinct().Count());

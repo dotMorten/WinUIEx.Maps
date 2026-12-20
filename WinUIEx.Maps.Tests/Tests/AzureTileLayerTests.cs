@@ -53,7 +53,7 @@ public sealed class AzureTileLayerTests
         int zoom,
         string expectedTileset)
     {
-        Assert.AreSequenceEqual([expectedTileset], AzureTileAcquisitionSession.GetTilesetIds(style, zoom));
+        Assert.AreSequenceEqual(new[] { expectedTileset }, AzureTileAcquisitionSession.GetTilesetIds(style, zoom));
     }
 
     [TestMethod]
@@ -64,12 +64,12 @@ public sealed class AzureTileLayerTests
         {
             Assert.AreSequenceEqual(
                 style == MapStyle.SatelliteWithRoads
-                    ? ["microsoft.imagery", "microsoft.base"]
+                    ? new[] { "microsoft.imagery", "microsoft.base" }
                     : style == MapStyle.RoadShadedRelief
-                    ? ["microsoft.terra.main", "microsoft.base"]
+                    ? new[] { "microsoft.terra.main", "microsoft.base" }
                     : style == MapStyle.Road
-                    ? ["microsoft.base", AzureRoadDetailAcquisitionSession.Tileset]
-                    : ["microsoft.base"],
+                    ? new[] { "microsoft.base", AzureRoadDetailAcquisitionSession.Tileset }
+                    : new[] { "microsoft.base" },
                 AzureTileAcquisitionSession.GetTilesetIds(style, 6));
             Assert.AreEqual(
                 style is MapStyle.SatelliteWithRoads or MapStyle.RoadShadedRelief
@@ -100,12 +100,12 @@ public sealed class AzureTileLayerTests
     public void ShadedReliefUsesRoadAndTerrainAtSupportedZooms()
     {
         Assert.AreSequenceEqual(
-            ["microsoft.base.road", "microsoft.terra.main"],
+            new[] { "microsoft.base.road", "microsoft.terra.main" },
             AzureTileAcquisitionSession.GetTilesetIds(
                 MapStyle.RoadShadedReliefRaster,
                 6));
         Assert.AreSequenceEqual(
-            ["microsoft.base.road"],
+            new[] { "microsoft.base.road" },
             AzureTileAcquisitionSession.GetTilesetIds(
                 MapStyle.RoadShadedReliefRaster,
                 7));

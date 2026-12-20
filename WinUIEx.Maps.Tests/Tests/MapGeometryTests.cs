@@ -57,7 +57,7 @@ public sealed class MapGeometryTests
         polygon.Paths.Add(hole);
 
         Assert.IsNull(polygon.Path);
-        Assert.AreSequenceEqual([outer, hole], polygon.Paths);
+        Assert.AreSequenceEqual(new[] { outer, hole }, polygon.Paths);
         Assert.AreEqual(2, changes);
         MapGeometryData pathsGeometry = polygon.GetState().Geometry;
 
@@ -224,8 +224,8 @@ public sealed class MapGeometryTests
         double radius = width / 2;
         MapScreenPoint join = new(200, 200);
         MapScreenPoint[] triangles = MapRenderer.ExpandVectorLineTriangles(
-            [new(40, 200), join,
-             new(200 + 160 * Math.Cos(radians), 200 + 160 * Math.Sin(radians))],
+            new MapScreenPoint[] { new(40, 200), join,
+             new(200 + 160 * Math.Cos(radians), 200 + 160 * Math.Sin(radians)) },
             new(System.Numerics.Vector4.One, width, VectorLineCap.Butt,
                 VectorLineJoin.Miter, MiterLimit: 4),
             400, 400);
@@ -361,7 +361,7 @@ public sealed class MapGeometryTests
         Assert.IsTrue(MapGeometryOperations.Contains(top, camera, 256, 256));
         Assert.IsFalse(MapGeometryOperations.Contains(top, camera, 256, 270));
         Assert.IsTrue(MapGeometryOperations.TryHitTestAbove(
-            [bottom, top],
+            new[] { bottom, top },
             [true],
             camera,
             256,
@@ -372,7 +372,7 @@ public sealed class MapGeometryTests
         Assert.AreEqual(20, elementIndex);
         Assert.AreEqual(2, orderIndex);
         Assert.IsFalse(MapGeometryOperations.TryHitTestAbove(
-            [bottom],
+            new[] { bottom },
             [true],
             camera,
             256,
@@ -382,7 +382,7 @@ public sealed class MapGeometryTests
             out _));
 
         Assert.IsTrue(MapGeometryOperations.TryHitTestAbove(
-            [bottom, top with { IsEnabled = false }],
+            new[] { bottom, top with { IsEnabled = false } },
             [true],
             camera,
             256,
@@ -520,7 +520,7 @@ public sealed class MapGeometryTests
         index.Rebuild([later, topLayer, earlier]);
 
         Assert.AreSequenceEqual(
-            [earlier, later, topLayer],
+            new[] { earlier, later, topLayer },
             index.GetVisible(0, 0, 10, 512, 512));
         Assert.IsTrue(index.TryHitTest(
             0,

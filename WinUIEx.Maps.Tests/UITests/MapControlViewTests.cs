@@ -247,12 +247,12 @@ public sealed class MapControlViewTests
                 LayerSnapshotPublication reducedMotion =
                     MapControl.CreateLayerSnapshotPublication(
                         null,
-                        [layer],
+                        new MapLayer[] { layer },
                         animationsEnabled: false);
                 LayerSnapshotPublication animationsEnabled =
                     MapControl.CreateLayerSnapshotPublication(
                         null,
-                        [layer],
+                        new MapLayer[] { layer },
                         animationsEnabled: true);
 
                 Assert.AreEqual(TimeSpan.Zero, reducedMotion.RasterLayers[0].FadeDuration);

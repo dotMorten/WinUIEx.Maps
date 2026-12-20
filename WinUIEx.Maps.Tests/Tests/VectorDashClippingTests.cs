@@ -27,12 +27,12 @@ public sealed class VectorDashClippingTests
         };
         VectorLineStyle style = new(Vector4.One, 2, (VectorLineCap)cap, VectorLineJoin.Miter, dashes);
         var expected = MapRenderer.ExpandVectorLineTriangles(
-            [new(-300, 128), new(128, 128), new(128, -300), new(200, -300), new(200, 200)],
+            new MapScreenPoint[] { new(-300, 128), new(128, 128), new(128, -300), new(200, -300), new(200, 200) },
             style, 256, 256);
         Stopwatch timer = Stopwatch.StartNew();
         var actual = MapRenderer.ExpandVectorLineTriangles(
-            [new(-10_000_020, 128), new(128, 128), new(128, -10_000_020),
-             new(200, -10_000_020), new(200, 200)],
+            new MapScreenPoint[] { new(-10_000_020, 128), new(128, 128), new(128, -10_000_020),
+             new(200, -10_000_020), new(200, 200) },
             style, 256, 256);
         TestContext.WriteLine($"Offscreen dash expansion: {timer.Elapsed.TotalMilliseconds:F3} ms, {actual.Length} vertices");
         Assert.IsLessThan(200d, timer.Elapsed.TotalMilliseconds,

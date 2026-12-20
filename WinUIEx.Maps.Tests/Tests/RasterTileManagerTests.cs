@@ -106,7 +106,7 @@ public sealed class RasterTileManagerTests
         }
         ContinuousWorkResult result = await run;
 
-        Assert.AreSequenceEqual([0, 1, 2, 3], started.Order());
+        Assert.AreSequenceEqual(new[] { 0, 1, 2, 3 }, started.Order());
         Assert.AreEqual(4, result.StartedCount);
         Assert.AreEqual(4, result.CompletedCount);
         Assert.AreEqual(2, result.MaximumConcurrency);
@@ -203,14 +203,14 @@ public sealed class RasterTileManagerTests
         }
 
         Task<ContinuousWorkResult> old = scheduler.Publish(
-            [0, 1, 2, 3], static () => true, ProcessAsync);
+            new[] { 0, 1, 2, 3 }, static () => true, ProcessAsync);
         try
         {
             await oldStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Task<ContinuousWorkResult> intermediate = scheduler.Publish(
-                [10, 11], static () => true, ProcessAsync);
+                new[] { 10, 11 }, static () => true, ProcessAsync);
             Task<ContinuousWorkResult> latest = scheduler.Publish(
-                [0, 20, 21, 22], static () => true, ProcessAsync);
+                new[] { 0, 20, 21, 22 }, static () => true, ProcessAsync);
             releaseOther.TrySetResult();
 
             await latestStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -218,7 +218,7 @@ public sealed class RasterTileManagerTests
             Assert.IsFalse(old.IsCompleted, "The old request must still be held.");
             Assert.AreEqual(0, (await intermediate).StartedCount);
             Assert.AreEqual(3, latestResult.CompletedCount);
-            Assert.AreSequenceEqual([20, 21, 22], started.Where(item => item >= 10));
+            Assert.AreSequenceEqual(new[] { 20, 21, 22 }, started.Where(item => item >= 10));
             Assert.AreEqual(1, started.Count(item => item == 0));
             Assert.DoesNotContain(2, started);
             Assert.DoesNotContain(3, started);
@@ -307,7 +307,7 @@ public sealed class RasterTileManagerTests
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         InvalidOperationException failure = new("Synthetic acquisition failure");
         Task<ContinuousWorkResult> failed = scheduler.Publish(
-            [1], static () => true, async _ =>
+            new[] { 1 }, static () => true, async _ =>
             {
                 started.TrySetResult();
                 await release.Task;
@@ -321,7 +321,7 @@ public sealed class RasterTileManagerTests
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Task<ContinuousWorkResult> latest = scheduler.Publish(
-                [2], static () => true, _ => Task.CompletedTask);
+                new[] { 2 }, static () => true, _ => Task.CompletedTask);
             cancellation.Cancel();
             release.TrySetResult();
             if (canceled)
@@ -337,7 +337,7 @@ public sealed class RasterTileManagerTests
             }
             Assert.AreEqual(1, (await latest.WaitAsync(TimeSpan.FromSeconds(5))).CompletedCount);
             Task<ContinuousWorkResult> retry = scheduler.Publish(
-                [1], static () => true, _ => Task.CompletedTask);
+                new[] { 1 }, static () => true, _ => Task.CompletedTask);
             Assert.AreEqual(1, (await retry.WaitAsync(TimeSpan.FromSeconds(5))).CompletedCount);
         }
         finally
@@ -362,8 +362,8 @@ public sealed class RasterTileManagerTests
         HeldTileAcquisition acquisition = new(oldTiles, latestTiles);
         using MapRenderer renderer = new();
         using RasterTileManager manager = new(renderer);
-        manager.SetLayers([new TileLayerSnapshot(
-            42, 1, acquisition, 0, 24, true, 1, TimeSpan.Zero)]);
+        manager.SetLayers(new[] { new TileLayerSnapshot(
+            42, 1, acquisition, 0, 24, true, 1, TimeSpan.Zero) });
         manager.UpdateScene(oldScene);
         manager.Resume();
         try
@@ -395,8 +395,8 @@ public sealed class RasterTileManagerTests
         EligibilityGateAcquisition acquisition = new(scene.RequiredTiles[0]);
         using MapRenderer renderer = new();
         using RasterTileManager manager = new(renderer);
-        manager.SetLayers([new TileLayerSnapshot(
-            42, 1, acquisition, 0, 24, true, 1, TimeSpan.Zero)]);
+        manager.SetLayers(new[] { new TileLayerSnapshot(
+            42, 1, acquisition, 0, 24, true, 1, TimeSpan.Zero) });
         manager.UpdateScene(scene);
         acquisition.Arm();
         manager.Resume();
@@ -414,7 +414,7 @@ public sealed class RasterTileManagerTests
         HeldTileAcquisition acquisition = new([eligible.RequiredTiles[0]], [], holdAttribution: true);
         using MapRenderer renderer = new();
         using RasterTileManager manager = new(renderer);
-        manager.SetLayers([new TileLayerSnapshot(42, 1, acquisition, 6.5, 24, true, 1, TimeSpan.Zero)]);
+        manager.SetLayers(new[] { new TileLayerSnapshot(42, 1, acquisition, 6.5, 24, true, 1, TimeSpan.Zero) });
         manager.UpdateScene(eligible);
         manager.Resume();
         try
@@ -652,9 +652,9 @@ public sealed class RasterTileManagerTests
     public void FallbackRetainsCachedLevelsOnBothSidesOfActiveZoom()
     {
         Assert.AreSequenceEqual(
-            [2, 4, 10, 11, 13, 16, 18],
+            new[] { 2, 4, 10, 11, 13, 16, 18 },
             MapRenderer.SelectFallbackTileZooms(
-                [18, 2, 10, 11, 13, 4, 16, 10],
+                new[] { 18, 2, 10, 11, 13, 4, 16, 10 },
                 12));
     }
 
@@ -696,7 +696,7 @@ public sealed class RasterTileManagerTests
             Assert.DoesNotContain(reversal[index], fallbacks);
         }
 
-        Assert.AreSequenceEqual([2, 16, 18], fallbacks);
+        Assert.AreSequenceEqual(new[] { 2, 16, 18 }, fallbacks);
     }
 
     [TestMethod]

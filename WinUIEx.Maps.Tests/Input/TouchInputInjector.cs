@@ -90,13 +90,13 @@ internal sealed class TouchInputInjector(InputTarget target)
     }
 
     internal async Task InjectAsync(
-        IReadOnlyList<IReadOnlyList<InputPoint>> paths,
+        InputPoint[][] paths,
         int durationMilliseconds,
         Func<Task>? beforeRelease = null)
     {
         target.ActivateWindow();
         await Task.Delay(100);
-        foreach (IReadOnlyList<InputPoint> path in paths)
+        foreach (InputPoint[] path in paths)
         {
             foreach (InputPoint point in path)
             {
@@ -119,10 +119,10 @@ internal sealed class TouchInputInjector(InputTarget target)
             send = contacts => SendSynthetic(device, contacts);
         }
 
-        var contacts = new POINTER_TOUCH_INFO[paths.Count];
+        var contacts = new POINTER_TOUCH_INFO[paths.Length];
         try
         {
-            for (int index = 0; index < paths.Count; index++)
+            for (int index = 0; index < paths.Length; index++)
             {
                 contacts[index] = CreateContact(
                     (uint)index,
@@ -137,7 +137,7 @@ internal sealed class TouchInputInjector(InputTarget target)
             try
             {
                 int steps = Math.Max(20, (int)Math.Ceiling(durationMilliseconds / 16d));
-                bool moves = paths.Any(path => path.Count > 1);
+                bool moves = paths.Any(path => path.Length > 1);
                 for (int step = 1; step <= steps && moves; step++)
                 {
                     if (durationMilliseconds > 0)
@@ -146,13 +146,13 @@ internal sealed class TouchInputInjector(InputTarget target)
                     }
 
                     double progress = step / (double)steps;
-                    for (int index = 0; index < paths.Count; index++)
+                    for (int index = 0; index < paths.Length; index++)
                     {
-                        double pathProgress = progress * (paths[index].Count - 1);
-                        int segment = Math.Min((int)pathProgress, Math.Max(0, paths[index].Count - 2));
+                        double pathProgress = progress * (paths[index].Length - 1);
+                        int segment = Math.Min((int)pathProgress, Math.Max(0, paths[index].Length - 2));
                         double segmentProgress = pathProgress - segment;
                         InputPoint start = paths[index][segment];
-                        InputPoint end = paths[index][Math.Min(segment + 1, paths[index].Count - 1)];
+                        InputPoint end = paths[index][Math.Min(segment + 1, paths[index].Length - 1)];
                         var point = new InputPoint(
                             start.X + (int)Math.Round((end.X - start.X) * segmentProgress),
                             start.Y + (int)Math.Round((end.Y - start.Y) * segmentProgress));
@@ -176,7 +176,7 @@ internal sealed class TouchInputInjector(InputTarget target)
             }
             finally
             {
-                for (int index = 0; index < paths.Count; index++)
+                for (int index = 0; index < paths.Length; index++)
                 {
                     contacts[index] = CreateContact(
                         (uint)index,

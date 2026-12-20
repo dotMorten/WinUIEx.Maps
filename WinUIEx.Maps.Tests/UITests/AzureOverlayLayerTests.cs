@@ -386,7 +386,7 @@ public sealed class AzureOverlayLayerTests
     {
         private readonly AttributionFixtureSession _session = new(text);
         internal override IEnumerable<TileLayerSnapshot> CreateSnapshots(
-            string token, string? language, DateTimeOffset now) => [Snapshot(_session)];
+            string token, string? language, DateTimeOffset now) => new[] { Snapshot(_session) };
     }
 
     private sealed class AttributionFixtureSession(string text) : RasterTileAcquisitionSession
@@ -497,7 +497,7 @@ public sealed class AzureOverlayLayerTests
                 MapControl.CreateAzureBaseLayer(MapStyle.Satellite, "old"),
                 layers, false, "old", "en", now);
             Assert.AreEqual(6, original.RenderPlan.Length);
-            Assert.AreSequenceEqual([-1, 0, 1, 2, 2, 3],
+            Assert.AreSequenceEqual(new[] { -1, 0, 1, 2, 2, 3 },
                 original.RenderPlan.Select(s => s.LayerIndex).ToArray());
             Assert.AreEqual(5, original.RasterLayers.Select(s => s.RuntimeId).Distinct().Count());
             Assert.AreEqual(0.5, original.RasterLayers[1].Opacity);
@@ -522,23 +522,23 @@ public sealed class AzureOverlayLayerTests
             AzureWeatherLayer weather = new();
             DateTimeOffset now = new(2026, 9, 24, 12, 3, 20, TimeSpan.Zero);
             Assert.IsNull(weather.Timestamp);
-            Assert.AreEqual(TimeSpan.FromSeconds(100), MapControl.GetAzureRefreshDelay([weather], now));
+            Assert.AreEqual(TimeSpan.FromSeconds(100), MapControl.GetAzureRefreshDelay(new MapLayer[] { weather }, now));
             weather.Kind = WeatherLayerKind.Infrared;
-            Assert.AreEqual(TimeSpan.FromSeconds(400), MapControl.GetAzureRefreshDelay([weather], now));
+            Assert.AreEqual(TimeSpan.FromSeconds(400), MapControl.GetAzureRefreshDelay(new MapLayer[] { weather }, now));
             weather.Timestamp = now;
-            Assert.IsNull(MapControl.GetAzureRefreshDelay([weather], now));
+            Assert.IsNull(MapControl.GetAzureRefreshDelay(new MapLayer[] { weather }, now));
             var fixedKey = weather.CreateSnapshots("token", null, now).Single().SourceKey;
             Assert.AreEqual(fixedKey, weather.CreateSnapshots("token", null, now.AddHours(1)).Single().SourceKey);
             weather.Timestamp = null;
             weather.IsVisible = false;
-            Assert.IsNull(MapControl.GetAzureRefreshDelay([weather], now));
+            Assert.IsNull(MapControl.GetAzureRefreshDelay(new MapLayer[] { weather }, now));
             weather.IsVisible = true;
             weather.Opacity = 0;
-            Assert.IsNull(MapControl.GetAzureRefreshDelay([weather], now));
+            Assert.IsNull(MapControl.GetAzureRefreshDelay(new MapLayer[] { weather }, now));
             AzureTrafficLayer traffic = new();
             Assert.AreEqual(TrafficFlowStyle.Relative, traffic.FlowStyle);
             Assert.IsFalse(traffic.ShowIncidents);
-            Assert.AreEqual(TimeSpan.FromSeconds(40), MapControl.GetAzureRefreshDelay([traffic], now));
+            Assert.AreEqual(TimeSpan.FromSeconds(40), MapControl.GetAzureRefreshDelay(new MapLayer[] { traffic }, now));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => traffic.FlowStyle = (TrafficFlowStyle)99);
             traffic.SetValue(AzureTrafficLayer.FlowStyleProperty, (TrafficFlowStyle)99);
             Assert.AreEqual(TrafficFlowStyle.Relative, traffic.FlowStyle);

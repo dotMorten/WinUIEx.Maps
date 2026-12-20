@@ -22,6 +22,8 @@
     <WinUISDKReferences>false</WinUISDKReferences>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <NoWarn>$(NoWarn);CS8305</NoWarn>
+    <!-- The linked WindowsMapsSample page intentionally uses experimental InkCanvas and InkToolbar. -->
+    <SuppressXamlWarnings>1501</SuppressXamlWarnings>
   </PropertyGroup>
 
   <ItemGroup>

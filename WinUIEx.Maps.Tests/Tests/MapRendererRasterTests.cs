@@ -55,10 +55,10 @@ public sealed class MapRendererRasterTests
         MethodInfo processCompleted = typeof(MapRenderer).GetMethod(
             "ProcessCompletedVectorTiles", BindingFlags.Instance | BindingFlags.NonPublic)!;
         processCompleted.Invoke(renderer, null);
-        Assert.IsEmpty(renderer.GetMissingRasterTiles(sourceId, 1, [id]).MissingTiles);
+        Assert.IsEmpty(renderer.GetMissingRasterTiles(sourceId, 1, new[] { id }).MissingTiles);
 
         renderer.RefreshRasterTileSource(sourceId, 2);
-        Assert.AreSequenceEqual([id], renderer.GetMissingRasterTiles(sourceId, 2, [id]).MissingTiles);
+        Assert.AreSequenceEqual(new[] { id }, renderer.GetMissingRasterTiles(sourceId, 2, new[] { id }).MissingTiles);
         var cache = (System.Collections.IDictionary)typeof(MapRenderer).GetField(
             "_vectorTiles", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(renderer)!;
         object previous = cache[tile.Key]!;
@@ -70,13 +70,13 @@ public sealed class MapRendererRasterTests
         processCompleted.Invoke(renderer, null);
         Assert.HasCount(1, cache);
         Assert.AreNotSame(previous, cache[tile.Key]);
-        Assert.IsEmpty(renderer.GetMissingRasterTiles(sourceId, 2, [id]).MissingTiles);
+        Assert.IsEmpty(renderer.GetMissingRasterTiles(sourceId, 2, new[] { id }).MissingTiles);
         Assert.IsFalse(await renderer.QueueVectorTileAsync(tile with { Generation = 2 }, CancellationToken.None));
 
         renderer.ActivateRasterTileSet(sourceId, 3, 2, scene, _ => true,
             RasterSourceKind.Azure, LayerRenderKind.VectorPoints, true);
         Assert.HasCount(0, cache);
-        Assert.AreSequenceEqual([id], renderer.GetMissingRasterTiles(sourceId, 3, [id]).MissingTiles);
+        Assert.AreSequenceEqual(new[] { id }, renderer.GetMissingRasterTiles(sourceId, 3, new[] { id }).MissingTiles);
     }
 
     [TestMethod]

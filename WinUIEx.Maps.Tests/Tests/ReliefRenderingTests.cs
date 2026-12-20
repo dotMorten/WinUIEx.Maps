@@ -412,7 +412,7 @@ public sealed class ReliefRenderingTests
             "Other raster sources must remain explicitly unsupported.");
         Assert.AreEqual(4d, relief.Relief.MinZoom);
         Assert.AreEqual(15d, relief.Relief.MaxZoom);
-        Assert.AreSequenceEqual(["microsoft.base"],
+        Assert.AreSequenceEqual(new[] { "microsoft.base" },
             AzureTileAcquisitionSession.GetTilesetIds(MapStyle.RoadShadedRelief, 15));
     }
 

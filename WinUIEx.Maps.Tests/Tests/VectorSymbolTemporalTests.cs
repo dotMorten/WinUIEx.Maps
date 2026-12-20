@@ -160,7 +160,7 @@ public sealed class VectorSymbolTemporalTests
         VectorTileSymbol[] expanded = [run.GetComponent(0), run.GetComponent(1), run.GetComponent(2)];
         var expected = MapRenderer.ProjectVectorSymbols(expanded, tile, 256, 256, 20, 45);
         Assert.HasCount(3, expected);
-        Assert.AreSequenceEqual(expected, MapRenderer.ProjectVectorSymbols([run], tile, 256, 256, 20, 45));
+        Assert.AreSequenceEqual(expected, MapRenderer.ProjectVectorSymbols(new[] { run }, tile, 256, 256, 20, 45));
     }
 
     [TestMethod]
@@ -312,7 +312,7 @@ public sealed class VectorSymbolTemporalTests
                     (Math.Sqrt(2) * 0.8 * 256);
                 VectorTilePoint anchor = new(0.1 + fraction * 0.8, 0.1 + fraction * 0.8);
                 MapScreenPoint expected = MapRenderer.ProjectVectorLine(
-                    [anchor], tile, 1024, 1024, 30, 45)[0];
+                    new[] { anchor }, tile, 1024, 1024, 30, 45)[0];
                 Assert.AreEqual(expected.X, placement.Left + placement.Width / 2, 0.000001);
                 Assert.AreEqual(expected.Y, placement.Top + placement.Height / 2, 0.000001);
             }

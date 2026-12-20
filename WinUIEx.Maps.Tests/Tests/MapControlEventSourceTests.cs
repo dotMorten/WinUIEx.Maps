@@ -23,8 +23,8 @@ public sealed class MapControlEventSourceTests
         Assert.DoesNotContain(value => value.Id == 93, listener.Events);
         listener.Enable(EventLevel.Verbose, MapControlEventSource.Keywords.Frames);
         MapControlEventSource.Log.VectorDashWork(1, 2, 0x123456789L);
-        Assert.AreSequenceEqual(["rendererId", "frameId", "skippedSpans"], listener.Single(93).PayloadNames);
-        Assert.AreSequenceEqual<object?>([1L, 2L, 0x123456789L], listener.Single(93).Payload);
+        Assert.AreSequenceEqual(new[] { "rendererId", "frameId", "skippedSpans" }, listener.Single(93).PayloadNames);
+        Assert.AreSequenceEqual<object?>(new object?[] { 1L, 2L, 0x123456789L }, listener.Single(93).Payload);
         Assert.DoesNotContain(value => value.Id == 0, listener.Events);
     }
 
@@ -40,8 +40,8 @@ public sealed class MapControlEventSourceTests
         Assert.DoesNotContain(value => value.Id == 91, listener.Events);
         listener.Enable(EventLevel.Verbose, MapControlEventSource.Keywords.VectorTiles);
         MapControlEventSource.Log.VectorPendingGeometry(1, 1, 1, 0x123456789L);
-        Assert.AreSequenceEqual(["geometryKind", "reused", "retained", "retainedBytes"], listener.Single(91).PayloadNames);
-        Assert.AreSequenceEqual<object?>([1, 1, 1, 0x123456789L], listener.Single(91).Payload);
+        Assert.AreSequenceEqual(new[] { "geometryKind", "reused", "retained", "retainedBytes" }, listener.Single(91).PayloadNames);
+        Assert.AreSequenceEqual<object?>(new object?[] { 1, 1, 1, 0x123456789L }, listener.Single(91).Payload);
         Assert.DoesNotContain(value => value.Id == 0, listener.Events);
     }
 
@@ -57,9 +57,9 @@ public sealed class MapControlEventSourceTests
         Assert.DoesNotContain(value => value.Id == 92, listener.Events);
         listener.Enable(EventLevel.Verbose, MapControlEventSource.Keywords.Frames);
         MapControlEventSource.Log.VectorCacheOwnership(1, 2, 0x123456789L, 64, 128, 3);
-        Assert.AreSequenceEqual(["rendererId", "frameId", "featureBytes", "derivedBytes", "pendingGeometryBytes", "tileCount"],
+        Assert.AreSequenceEqual(new[] { "rendererId", "frameId", "featureBytes", "derivedBytes", "pendingGeometryBytes", "tileCount" },
             listener.Single(92).PayloadNames);
-        Assert.AreSequenceEqual<object?>([1L, 2L, 0x123456789L, 64L, 128L, 3], listener.Single(92).Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { 1L, 2L, 0x123456789L, 64L, 128L, 3 }, listener.Single(92).Payload);
         Assert.DoesNotContain(value => value.Id == 0, listener.Events);
     }
 
@@ -77,8 +77,8 @@ public sealed class MapControlEventSourceTests
         MapControlEventSource.Log.GeometryScratchMemory(1, 2, 0x123456789L, 0x123450000L);
         CapturedEvent captured = listener.Single(90);
         Assert.AreSequenceEqual(
-            ["rendererId", "frameId", "allocatedBytes", "releasedBytes"], captured.PayloadNames);
-        Assert.AreSequenceEqual<object?>([1L, 2L, 0x123456789L, 0x123450000L], captured.Payload);
+            new[] { "rendererId", "frameId", "allocatedBytes", "releasedBytes" }, captured.PayloadNames);
+        Assert.AreSequenceEqual<object?>(new object?[] { 1L, 2L, 0x123456789L, 0x123450000L }, captured.Payload);
         Assert.DoesNotContain(value => value.Id == 0, listener.Events);
     }
 
@@ -89,8 +89,8 @@ public sealed class MapControlEventSourceTests
         listener.Enable(EventLevel.Verbose, MapControlEventSource.Keywords.VectorTiles);
         MapControlEventSource.Log.VectorLineComposite(2, 800, 600, 4, 0.5, 9600000);
         CapturedEvent captured = listener.Single(88);
-        Assert.AreSequenceEqual(["sourceCount", "width", "height", "samples", "opacity", "retainedBytes"], captured.PayloadNames);
-        Assert.AreSequenceEqual<object?>([2, 800, 600, 4, 0.5, 9600000L], captured.Payload);
+        Assert.AreSequenceEqual(new[] { "sourceCount", "width", "height", "samples", "opacity", "retainedBytes" }, captured.PayloadNames);
+        Assert.AreSequenceEqual<object?>(new object?[] { 2, 800, 600, 4, 0.5, 9600000L }, captured.Payload);
         Assert.DoesNotContain(value => value.Id == 0, listener.Events);
     }
 
@@ -107,9 +107,9 @@ public sealed class MapControlEventSourceTests
 
         CapturedEvent captured = listener.Single(89);
         Assert.AreSequenceEqual(
-            ["evictedCount", "evictedBytes", "remainingCount", "remainingBytes"],
+            new[] { "evictedCount", "evictedBytes", "remainingCount", "remainingBytes" },
             captured.PayloadNames);
-        Assert.AreSequenceEqual<object?>([3, 2048L, 5, 4096L], captured.Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { 3, 2048L, 5, 4096L }, captured.Payload);
         Assert.DoesNotContain(value => value.Id == 0, listener.Events);
     }
 
@@ -120,8 +120,8 @@ public sealed class MapControlEventSourceTests
         listener.Enable(EventLevel.Informational, MapControlEventSource.Keywords.Tiles);
         MapControlEventSource.Log.AzureOverlayRefresh(1, 2, 3);
         CapturedEvent captured = listener.Single(87);
-        Assert.AreSequenceEqual(["trafficLayers", "radarLayers", "infraredLayers"], captured.PayloadNames);
-        Assert.AreSequenceEqual<object?>([1, 2, 3], captured.Payload);
+        Assert.AreSequenceEqual(new[] { "trafficLayers", "radarLayers", "infraredLayers" }, captured.PayloadNames);
+        Assert.AreSequenceEqual<object?>(new object?[] { 1, 2, 3 }, captured.Payload);
         Assert.DoesNotContain(value => value.Id == 0, listener.Events);
     }
 
@@ -136,9 +136,9 @@ public sealed class MapControlEventSourceTests
         MapControlEventSource.Log.IconUploadPassTiming(1, 200, 1, 31, 0.5, 2.5);
         CapturedEvent captured = listener.Single(86);
         Assert.AreSequenceEqual(
-            ["queuedMapElements", "queuedVectorTextures", "uploadedMapElements", "uploadedVectorTextures",
-             "renderLockMilliseconds", "totalMilliseconds"], captured.PayloadNames);
-        Assert.AreSequenceEqual<object?>([1, 200, 1, 31, 0.5d, 2.5d], captured.Payload);
+            new[] { "queuedMapElements", "queuedVectorTextures", "uploadedMapElements", "uploadedVectorTextures",
+             "renderLockMilliseconds", "totalMilliseconds" }, captured.PayloadNames);
+        Assert.AreSequenceEqual<object?>(new object?[] { 1, 200, 1, 31, 0.5d, 2.5d }, captured.Payload);
         Assert.DoesNotContain(value => value.Id == 0, listener.Events);
     }
 
@@ -153,9 +153,9 @@ public sealed class MapControlEventSourceTests
         MapControlEventSource.Log.IconRasterized(7, 2, 48, 48, 320);
         CapturedEvent captured = listener.Single(85);
         Assert.AreSequenceEqual(
-            ["textureId", "version", "pixelWidth", "pixelHeight", "nontransparentPixelCount"],
+            new[] { "textureId", "version", "pixelWidth", "pixelHeight", "nontransparentPixelCount" },
             captured.PayloadNames);
-        Assert.AreSequenceEqual<object?>([7L, 2L, 48, 48, 320], captured.Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { 7L, 2L, 48, 48, 320 }, captured.Payload);
         Assert.DoesNotContain(value => value.Id == 0, listener.Events);
     }
 
@@ -170,10 +170,10 @@ public sealed class MapControlEventSourceTests
         MapControlEventSource.Log.SymbolInstanceUploadTiming(4, 12, 10, 2, 8, 65536, 1048576, 1.25);
         CapturedEvent captured = listener.Single(84);
         Assert.AreSequenceEqual(
-            ["rendererId", "frameId", "uploadCount", "discardCount", "noOverwriteCount",
-             "byteCount", "bufferBytes", "uploadMilliseconds"], captured.PayloadNames);
+            new[] { "rendererId", "frameId", "uploadCount", "discardCount", "noOverwriteCount",
+             "byteCount", "bufferBytes", "uploadMilliseconds" }, captured.PayloadNames);
         Assert.AreSequenceEqual<object?>(
-            [4L, 12L, 10, 2, 8, 65536L, 1048576L, 1.25d], captured.Payload);
+            new object?[] { 4L, 12L, 10, 2, 8, 65536L, 1048576L, 1.25d }, captured.Payload);
         Assert.DoesNotContain(value => value.Id == 0, listener.Events);
     }
 
@@ -189,10 +189,10 @@ public sealed class MapControlEventSourceTests
         CapturedEvent captured = listener.Single(83);
         Assert.AreEqual("VectorRetainedMemory", captured.Name);
         Assert.AreSequenceEqual(
-            ["rendererId", "frameId", "decodedBytes", "symbolPayloadBytes",
+            new[] { "rendererId", "frameId", "decodedBytes", "symbolPayloadBytes",
              "projectionIndexBytes", "geometryBufferBytes",
-             "runningPreparations", "completedPreparations"], captured.PayloadNames);
-        Assert.AreSequenceEqual<object?>([4L, 12L, 100L, 200L, 300L, 400L, 1, 0], captured.Payload);
+             "runningPreparations", "completedPreparations" }, captured.PayloadNames);
+        Assert.AreSequenceEqual<object?>(new object?[] { 4L, 12L, 100L, 200L, 300L, 400L, 1, 0 }, captured.Payload);
         Assert.DoesNotContain(value => value.Id == 0, listener.Events);
     }
 
@@ -202,7 +202,7 @@ public sealed class MapControlEventSourceTests
         using TestEventListener listener = new();
         listener.Enable(EventLevel.Informational, MapControlEventSource.Keywords.Device);
         MapControlEventSource.Log.TextureDisposalSummary(12, 0x123456789L, 7);
-        Assert.AreSequenceEqual<object?>([12, 0x123456789L, 7], listener.Single(41).Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { 12, 0x123456789L, 7 }, listener.Single(41).Payload);
     }
 
     [TestMethod]
@@ -213,8 +213,8 @@ public sealed class MapControlEventSourceTests
         MapControlEventSource.Log.VectorSymbolFallbackSummary(1, 5, 3);
         CapturedEvent captured = listener.Single(82);
         Assert.AreEqual("VectorSymbolFallbackSummary", captured.Name);
-        Assert.AreSequenceEqual(["style", "candidateTileCount", "coveredTileCount"], captured.PayloadNames);
-        Assert.AreSequenceEqual<object?>([1, 5, 3], captured.Payload);
+        Assert.AreSequenceEqual(new[] { "style", "candidateTileCount", "coveredTileCount" }, captured.PayloadNames);
+        Assert.AreSequenceEqual<object?>(new object?[] { 1, 5, 3 }, captured.Payload);
     }
 
     [TestMethod]
@@ -234,9 +234,9 @@ public sealed class MapControlEventSourceTests
         CapturedEvent captured = listener.Single(81);
         Assert.AreEqual("RenderSurfaceChanged", captured.Name);
         Assert.AreSequenceEqual(
-            ["rendererId", "logicalWidth", "logicalHeight", "scaleX", "scaleY", "pixelWidth", "pixelHeight", "bufferBytes", "sampleCount"],
+            new[] { "rendererId", "logicalWidth", "logicalHeight", "scaleX", "scaleY", "pixelWidth", "pixelHeight", "bufferBytes", "sampleCount" },
             captured.PayloadNames);
-        Assert.AreSequenceEqual<object?>([1L, 800d, 600d, 1.5d, 1.5d, 1200, 900, 8640000L, 1], captured.Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { 1L, 800d, 600d, 1.5d, 1.5d, 1200, 900, 8640000L, 1 }, captured.Payload);
     }
 
     [TestMethod]
@@ -311,10 +311,10 @@ public sealed class MapControlEventSourceTests
         listener.Enable(EventLevel.Verbose, MapControlEventSource.Keywords.VectorTiles);
         MapControlEventSource.Log.VectorExtrusionRenderBatch(10, 2, 0, 0x123456789L, 0x23456789AL);
         var captured = listener.Single(94);
-        Assert.AreSequenceEqual(["triangles", "draws", "evaluationFailures", "meshBytes", "targetBytes"], captured.PayloadNames);
-        Assert.AreSequenceEqual<object?>([10, 2, 0, 0x123456789L, 0x23456789AL], captured.Payload);
+        Assert.AreSequenceEqual(new[] { "triangles", "draws", "evaluationFailures", "meshBytes", "targetBytes" }, captured.PayloadNames);
+        Assert.AreSequenceEqual<object?>(new object?[] { 10, 2, 0, 0x123456789L, 0x23456789AL }, captured.Payload);
         MapControlEventSource.Log.VectorExtrusionPreparationFailed("InvalidDataException");
-        Assert.AreSequenceEqual<object?>(["InvalidDataException"], listener.Single(95).Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { "InvalidDataException" }, listener.Single(95).Payload);
         Assert.DoesNotContain(value => value.Id == 0, listener.Events);
     }
 
@@ -344,8 +344,8 @@ public sealed class MapControlEventSourceTests
         VectorStyleCompatibility.Report(-1, json, parsed);
         CapturedEvent captured = listener.Single(75);
         Assert.AreSequenceEqual(
-            ["style", "issueKind", "construct", "count"], captured.PayloadNames);
-        Assert.AreSequenceEqual<object?>([-1, 5, "UnsupportedExpression", 1], captured.Payload);
+            new[] { "style", "issueKind", "construct", "count" }, captured.PayloadNames);
+        Assert.AreSequenceEqual<object?>(new object?[] { -1, 5, "UnsupportedExpression", 1 }, captured.Payload);
         Assert.DoesNotContain(value => value.Id == 0, listener.Events);
     }
 
@@ -382,9 +382,9 @@ public sealed class MapControlEventSourceTests
         CapturedEvent captured = listener.Single(75);
         Assert.AreEqual("VectorStyleCompatibilityIssue", captured.Name);
         Assert.AreSequenceEqual(
-            ["style", "issueKind", "construct", "count"],
+            new[] { "style", "issueKind", "construct", "count" },
             captured.PayloadNames);
-        Assert.AreSequenceEqual<object?>([-1, 4, "symbol-avoid-edges", 2], captured.Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { -1, 4, "symbol-avoid-edges", 2 }, captured.Payload);
     }
 
     [TestMethod]
@@ -482,16 +482,16 @@ public sealed class MapControlEventSourceTests
         CapturedEvent wave = listener.Single(11);
         Assert.AreEqual("TileWaveStart", wave.Name);
         Assert.AreSequenceEqual(
-            ["generation", "sceneVersion", "style", "tileZoom", "requiredCount",
-             "cacheHitCount", "pendingCount", "batchCount"],
+            new[] { "generation", "sceneVersion", "style", "tileZoom", "requiredCount",
+             "cacheHitCount", "pendingCount", "batchCount" },
             wave.PayloadNames);
         Assert.AreEqual(42L, wave.Payload[0]);
 
         CapturedEvent failure = listener.Single(13);
         Assert.AreEqual("TileRequestFailed", failure.Name);
         Assert.AreSequenceEqual(
-            ["zoom", "x", "y", "style", "generation", "statusCode", "failureKind",
-             "exceptionType"],
+            new[] { "zoom", "x", "y", "style", "generation", "statusCode", "failureKind",
+             "exceptionType" },
             failure.PayloadNames);
         Assert.AreEqual(42L, failure.Payload[4]);
         Assert.AreEqual(401, failure.Payload[5]);
@@ -504,14 +504,14 @@ public sealed class MapControlEventSourceTests
         CapturedEvent commit = listener.Single(31);
         Assert.AreEqual("TileUploadCommitSummary", commit.Name);
         Assert.AreSequenceEqual(
-            ["acceptedCount", "staleDroppedCount", "duplicateDroppedCount"],
+            new[] { "acceptedCount", "staleDroppedCount", "duplicateDroppedCount" },
             commit.PayloadNames);
         Assert.AreEqual(6, commit.Payload[0]);
 
         CapturedEvent layers = listener.Single(32);
         Assert.AreEqual("LayersChanged", layers.Name);
         Assert.AreSequenceEqual(
-            ["operation", "layerCount", "mapElementsLayerCount", "elementCount"],
+            new[] { "operation", "layerCount", "mapElementsLayerCount", "elementCount" },
             layers.PayloadNames);
         Assert.AreEqual("LayersAdd", layers.Payload[0]);
         Assert.AreEqual(2, layers.Payload[1]);
@@ -520,7 +520,7 @@ public sealed class MapControlEventSourceTests
         CapturedEvent customConfiguration = listener.Single(33);
         Assert.AreEqual("CustomTileLayerConfigured", customConfiguration.Name);
         Assert.AreSequenceEqual(
-            ["added", "tileSize", "minimumSourceZoom", "maximumSourceZoom", "isTms"],
+            new[] { "added", "tileSize", "minimumSourceZoom", "maximumSourceZoom", "isTms" },
             customConfiguration.PayloadNames);
         CapturedEvent customFailure = listener.Single(37);
         Assert.AreEqual("CustomTileRequestFailed", customFailure.Name);
@@ -530,7 +530,7 @@ public sealed class MapControlEventSourceTests
         CapturedEvent disposal = listener.Single(41);
         Assert.AreEqual("TextureDisposalSummary", disposal.Name);
         Assert.AreSequenceEqual(
-            ["disposedCount", "disposedBytes", "remainingCount"],
+            new[] { "disposedCount", "disposedBytes", "remainingCount" },
             disposal.PayloadNames);
         Assert.AreEqual(12, disposal.Payload[0]);
         Assert.AreEqual(3145728L, disposal.Payload[1]);
@@ -538,21 +538,21 @@ public sealed class MapControlEventSourceTests
         CapturedEvent backlog = listener.Single(42);
         Assert.AreEqual("TilePipelineBacklog", backlog.Name);
         Assert.AreSequenceEqual(
-            ["generation", "decodedQueueCount", "completedQueueCount",
-             "disposalQueueCount", "occupiedUploadSlots"],
+            new[] { "generation", "decodedQueueCount", "completedQueueCount",
+             "disposalQueueCount", "occupiedUploadSlots" },
             backlog.PayloadNames);
         Assert.AreEqual(24L, backlog.Payload[0]);
         Assert.AreEqual(5, backlog.Payload[4]);
         CapturedEvent requestTiming = listener.Single(43);
         Assert.AreSequenceEqual(
-            ["sourceKind", "generation", "downloadMilliseconds", "decodeMilliseconds",
-             "uploadWaitMilliseconds", "totalMilliseconds", "activeRequests", "peakRequests"],
+            new[] { "sourceKind", "generation", "downloadMilliseconds", "decodeMilliseconds",
+             "uploadWaitMilliseconds", "totalMilliseconds", "activeRequests", "peakRequests" },
             requestTiming.PayloadNames);
         CapturedEvent uploadTiming = listener.Single(44);
         Assert.AreSequenceEqual(
-            ["uploadedCount", "queueStartCount", "queueRemainingCount",
+            new[] { "uploadedCount", "queueStartCount", "queueRemainingCount",
              "textureCreateMilliseconds", "renderLockWaitMilliseconds",
-             "totalMilliseconds", "renderWakeCount"],
+             "totalMilliseconds", "renderWakeCount" },
             uploadTiming.PayloadNames);
         CapturedEvent coverage = listener.Single(45);
         Assert.AreEqual("OpaqueCoverage", coverage.Payload[3]);
@@ -563,58 +563,58 @@ public sealed class MapControlEventSourceTests
         Assert.AreEqual(8, scheduler.Payload[6]);
         CapturedEvent heading = listener.Single(47);
         Assert.AreSequenceEqual(
-            ["heading", "isImmediate"],
+            new[] { "heading", "isImmediate" },
             heading.PayloadNames);
         Assert.AreEqual(315d, heading.Payload[0]);
         Assert.AreEqual(true, heading.Payload[1]);
         CapturedEvent pitch = listener.Single(48);
         Assert.AreSequenceEqual(
-            ["pitch", "isImmediate"],
+            new[] { "pitch", "isImmediate" },
             pitch.PayloadNames);
         Assert.AreEqual(45d, pitch.Payload[0]);
         Assert.AreEqual(false, pitch.Payload[1]);
         CapturedEvent vectorCommit = listener.Single(49);
         Assert.AreSequenceEqual(
-            ["style", "acceptedCount", "staleDroppedCount", "acceptedPointCount",
-             "preparedSpriteCount", "cacheEntryCount", "cacheBytes"],
+            new[] { "style", "acceptedCount", "staleDroppedCount", "acceptedPointCount",
+             "preparedSpriteCount", "cacheEntryCount", "cacheBytes" },
             vectorCommit.PayloadNames);
         Assert.AreEqual(120, vectorCommit.Payload[3]);
         CapturedEvent styleAssets = listener.Single(50);
         Assert.AreSequenceEqual(
-            ["style", "symbolLayerCount", "unsupportedLayerCount",
+            new[] { "style", "symbolLayerCount", "unsupportedLayerCount",
              "spriteEntryCount", "atlasWidth", "atlasHeight",
-             "durationMilliseconds"],
+             "durationMilliseconds" },
             styleAssets.PayloadNames);
         Assert.AreEqual(5, styleAssets.Payload[2]);
         CapturedEvent vectorBatch = listener.Single(51);
         Assert.AreSequenceEqual(
-            ["style", "candidateCount", "drawableCount", "evaluationFailureCount",
-             "unavailableSpriteCount", "textureBatchCount", "drawCallCount"],
+            new[] { "style", "candidateCount", "drawableCount", "evaluationFailureCount",
+             "unavailableSpriteCount", "textureBatchCount", "drawCallCount" },
             vectorBatch.PayloadNames);
         Assert.AreEqual(96, vectorBatch.Payload[2]);
         CapturedEvent glyphRange = listener.Single(52);
         Assert.AreSequenceEqual(
-            ["style", "glyphCount", "encodedByteCount", "durationMilliseconds"],
+            new[] { "style", "glyphCount", "encodedByteCount", "durationMilliseconds" },
             glyphRange.PayloadNames);
         Assert.AreEqual(220, glyphRange.Payload[1]);
         CapturedEvent labelBatch = listener.Single(53);
         Assert.AreSequenceEqual(
-            ["style", "candidateGlyphCount", "drawableGlyphCount",
+            new[] { "style", "candidateGlyphCount", "drawableGlyphCount",
              "evaluationFailureCount", "unavailableGlyphCount",
-             "textureBatchCount", "drawCallCount"],
+             "textureBatchCount", "drawCallCount" },
             labelBatch.PayloadNames);
         Assert.AreEqual(810, labelBatch.Payload[2]);
         CapturedEvent unavailableGlyphRange = listener.Single(54);
         Assert.AreSequenceEqual(
-            ["style", "rangeStart", "statusCode", "exceptionType",
-             "durationMilliseconds"],
+            new[] { "style", "rangeStart", "statusCode", "exceptionType",
+             "durationMilliseconds" },
             unavailableGlyphRange.PayloadNames);
         Assert.AreEqual(256, unavailableGlyphRange.Payload[1]);
         Assert.AreEqual(400, unavailableGlyphRange.Payload[2]);
         CapturedEvent labelCollisions = listener.Single(55);
         Assert.AreSequenceEqual(
-            ["style", "candidateLabelCount", "acceptedLabelCount",
-             "suppressedLabelCount", "suppressedGlyphCount"],
+            new[] { "style", "candidateLabelCount", "acceptedLabelCount",
+             "suppressedLabelCount", "suppressedGlyphCount" },
             labelCollisions.PayloadNames);
         Assert.AreEqual(120, labelCollisions.Payload[1]);
         Assert.AreEqual(80, labelCollisions.Payload[2]);
@@ -622,16 +622,16 @@ public sealed class MapControlEventSourceTests
         Assert.AreEqual(215, labelCollisions.Payload[4]);
         CapturedEvent vectorLines = listener.Single(56);
         Assert.AreSequenceEqual(
-            ["style", "candidateLineCount", "drawableLineCount", "triangleCount",
-             "evaluationFailureCount", "drawCallCount"],
+            new[] { "style", "candidateLineCount", "drawableLineCount", "triangleCount",
+             "evaluationFailureCount", "drawCallCount" },
             vectorLines.PayloadNames);
         Assert.AreEqual(400, vectorLines.Payload[1]);
         Assert.AreEqual(360, vectorLines.Payload[2]);
         Assert.AreEqual(7200, vectorLines.Payload[3]);
         CapturedEvent lineFallback = listener.Single(57);
         Assert.AreSequenceEqual(
-            ["style", "candidateInstanceCount", "drawnInstanceCount",
-             "suppressedDistantInstanceCount", "maximumZoomDifference"],
+            new[] { "style", "candidateInstanceCount", "drawnInstanceCount",
+             "suppressedDistantInstanceCount", "maximumZoomDifference" },
             lineFallback.PayloadNames);
         Assert.AreEqual(18, lineFallback.Payload[1]);
         Assert.AreEqual(12, lineFallback.Payload[2]);
@@ -639,33 +639,33 @@ public sealed class MapControlEventSourceTests
         Assert.AreEqual(3d, lineFallback.Payload[4]);
         CapturedEvent vectorPolygons = listener.Single(58);
         Assert.AreSequenceEqual(
-            ["style", "candidatePolygonCount", "drawablePolygonCount",
+            new[] { "style", "candidatePolygonCount", "drawablePolygonCount",
              "triangleCount", "evaluationFailureCount",
-             "suppressedFallbackInstanceCount", "drawCallCount"],
+             "suppressedFallbackInstanceCount", "drawCallCount" },
             vectorPolygons.PayloadNames);
         Assert.AreEqual(250, vectorPolygons.Payload[1]);
         Assert.AreEqual(220, vectorPolygons.Payload[2]);
         Assert.AreEqual(4800, vectorPolygons.Payload[3]);
         CapturedEvent fallbackOpacity = listener.Single(59);
         Assert.AreSequenceEqual(
-            ["style", "geometryKind", "fallbackInstanceCount",
+            new[] { "style", "geometryKind", "fallbackInstanceCount",
              "fadedInstanceCount", "suppressedInstanceCount",
-             "minimumOpacity", "maximumOpacity"],
+             "minimumOpacity", "maximumOpacity" },
             fallbackOpacity.PayloadNames);
         Assert.AreEqual(1, fallbackOpacity.Payload[1]);
         Assert.AreEqual(8, fallbackOpacity.Payload[3]);
         Assert.AreEqual(0.25d, fallbackOpacity.Payload[5]);
         CapturedEvent lineSymbols = listener.Single(60);
         Assert.AreSequenceEqual(
-            ["style", "candidateComponentCount", "projectedComponentCount",
-             "drawnComponentCount"],
+            new[] { "style", "candidateComponentCount", "projectedComponentCount",
+             "drawnComponentCount" },
             lineSymbols.PayloadNames);
         Assert.AreEqual(240, lineSymbols.Payload[1]);
         Assert.AreEqual(180, lineSymbols.Payload[2]);
         Assert.AreEqual(150, lineSymbols.Payload[3]);
         CapturedEvent geometryFrameCache = listener.Single(61);
         Assert.AreSequenceEqual(
-            ["style", "geometryKind", "reused", "vertexCount", "retainedBytes"],
+            new[] { "style", "geometryKind", "reused", "vertexCount", "retainedBytes" },
             geometryFrameCache.PayloadNames);
         Assert.AreEqual(1, geometryFrameCache.Payload[1]);
         Assert.AreEqual(1, geometryFrameCache.Payload[2]);
@@ -673,15 +673,15 @@ public sealed class MapControlEventSourceTests
         Assert.AreEqual(12000000L, geometryFrameCache.Payload[4]);
         CapturedEvent deferredGeometry = listener.Single(62);
         Assert.AreSequenceEqual(
-            ["style", "geometryKind", "pendingTileCount", "offsetX", "offsetY"],
+            new[] { "style", "geometryKind", "pendingTileCount", "offsetX", "offsetY" },
             deferredGeometry.PayloadNames);
         Assert.AreEqual(2, deferredGeometry.Payload[2]);
         Assert.AreEqual(96d, deferredGeometry.Payload[3]);
         Assert.AreEqual(-24d, deferredGeometry.Payload[4]);
         CapturedEvent preparedGeometry = listener.Single(63);
         Assert.AreSequenceEqual(
-            ["style", "accepted", "lineVertexCount", "polygonVertexCount",
-             "preparationMilliseconds", "uploadMilliseconds"],
+            new[] { "style", "accepted", "lineVertexCount", "polygonVertexCount",
+             "preparationMilliseconds", "uploadMilliseconds" },
             preparedGeometry.PayloadNames);
         Assert.AreEqual(1, preparedGeometry.Payload[1]);
         Assert.AreEqual(750000, preparedGeometry.Payload[2]);
@@ -689,36 +689,36 @@ public sealed class MapControlEventSourceTests
         Assert.AreEqual(85.5d, preparedGeometry.Payload[4]);
         CapturedEvent labelReadiness = listener.Single(64);
         Assert.AreSequenceEqual(
-            ["style", "pendingLabelCount", "pendingGlyphCount"],
+            new[] { "style", "pendingLabelCount", "pendingGlyphCount" },
             labelReadiness.PayloadNames);
         Assert.AreEqual(12, labelReadiness.Payload[1]);
         Assert.AreEqual(84, labelReadiness.Payload[2]);
         CapturedEvent labelFade = listener.Single(65);
         Assert.AreSequenceEqual(
-            ["style", "fadingLabelCount", "fadingGlyphCount"],
+            new[] { "style", "fadingLabelCount", "fadingGlyphCount" },
             labelFade.PayloadNames);
         Assert.AreEqual(8, labelFade.Payload[1]);
         Assert.AreEqual(42, labelFade.Payload[2]);
         CapturedEvent lineDecoration = listener.Single(66);
         Assert.AreSequenceEqual(
-            ["style", "decorationKind", "candidateLineCount",
-             "drawablePrimitiveCount"],
+            new[] { "style", "decorationKind", "candidateLineCount",
+             "drawablePrimitiveCount" },
             lineDecoration.PayloadNames);
         Assert.AreEqual(2, lineDecoration.Payload[1]);
         Assert.AreEqual(14, lineDecoration.Payload[2]);
         Assert.AreEqual(112, lineDecoration.Payload[3]);
         CapturedEvent polygonDecoration = listener.Single(67);
         Assert.AreSequenceEqual(
-            ["style", "patternedPolygonCount", "patternTriangleCount",
-             "outlineTriangleCount"],
+            new[] { "style", "patternedPolygonCount", "patternTriangleCount",
+             "outlineTriangleCount" },
             polygonDecoration.PayloadNames);
         Assert.AreEqual(9, polygonDecoration.Payload[1]);
         Assert.AreEqual(180, polygonDecoration.Payload[2]);
         Assert.AreEqual(72, polygonDecoration.Payload[3]);
         CapturedEvent advancedLine = listener.Single(68);
         Assert.AreSequenceEqual(
-            ["style", "offsetLineCount", "gapLineCount",
-             "gradientLineCount", "blurredLineCount", "miterLineCount"],
+            new[] { "style", "offsetLineCount", "gapLineCount",
+             "gradientLineCount", "blurredLineCount", "miterLineCount" },
             advancedLine.PayloadNames);
         Assert.AreEqual(3, advancedLine.Payload[1]);
         Assert.AreEqual(4, advancedLine.Payload[2]);
@@ -727,9 +727,9 @@ public sealed class MapControlEventSourceTests
         Assert.AreEqual(7, advancedLine.Payload[5]);
         CapturedEvent advancedSymbol = listener.Single(69);
         Assert.AreSequenceEqual(
-            ["style", "rotatedIconCount", "tintedIconCount",
+            new[] { "style", "rotatedIconCount", "tintedIconCount",
              "fittedIconCount", "sortedSymbolCount",
-             "collisionOverrideSymbolCount"],
+             "collisionOverrideSymbolCount" },
             advancedSymbol.PayloadNames);
         Assert.AreEqual(8, advancedSymbol.Payload[1]);
         Assert.AreEqual(9, advancedSymbol.Payload[2]);
@@ -739,7 +739,7 @@ public sealed class MapControlEventSourceTests
         CapturedEvent viewChange = listener.Single(70);
         Assert.AreEqual("CameraViewChangeRequested", viewChange.Name);
         Assert.AreSequenceEqual(
-            ["animationKind", "hasZoomLevel", "hasHeading", "hasPitch"],
+            new[] { "animationKind", "hasZoomLevel", "hasHeading", "hasPitch" },
             viewChange.PayloadNames);
         Assert.AreEqual(1, viewChange.Payload[0]);
         Assert.AreEqual(true, viewChange.Payload[1]);
@@ -748,32 +748,32 @@ public sealed class MapControlEventSourceTests
         CapturedEvent textScale = listener.Single(71);
         Assert.AreEqual("TextScaleFactorChanged", textScale.Name);
         Assert.AreSequenceEqual(
-            ["textScaleFactor", "isEnabled"],
+            new[] { "textScaleFactor", "isEnabled" },
             textScale.PayloadNames);
         Assert.AreEqual(1.5d, textScale.Payload[0]);
         Assert.AreEqual(true, textScale.Payload[1]);
         CapturedEvent accessibilitySnapshot = listener.Single(72);
         Assert.AreSequenceEqual(
-            ["style", "candidateCount", "deduplicatedCount", "publishedCount",
-             "sceneVersion"],
+            new[] { "style", "candidateCount", "deduplicatedCount", "publishedCount",
+             "sceneVersion" },
             accessibilitySnapshot.PayloadNames);
         Assert.AreEqual(8, accessibilitySnapshot.Payload[3]);
         Assert.AreEqual(24L, accessibilitySnapshot.Payload[4]);
         CapturedEvent accessibilityAnnouncement = listener.Single(73);
         Assert.AreSequenceEqual(
-            ["featureCount", "reason", "raised"],
+            new[] { "featureCount", "reason", "raised" },
             accessibilityAnnouncement.PayloadNames);
         Assert.AreEqual(true, accessibilityAnnouncement.Payload[2]);
         CapturedEvent animationsEnabled = listener.Single(74);
         Assert.AreEqual("AnimationsEnabledChanged", animationsEnabled.Name);
         Assert.AreSequenceEqual(
-            ["animationsEnabled"],
+            new[] { "animationsEnabled" },
             animationsEnabled.PayloadNames);
         Assert.AreEqual(false, animationsEnabled.Payload[0]);
         CapturedEvent compatibility = listener.Single(75);
         Assert.AreEqual("VectorStyleCompatibilityIssue", compatibility.Name);
         Assert.AreSequenceEqual(
-            ["style", "issueKind", "construct", "count"],
+            new[] { "style", "issueKind", "construct", "count" },
             compatibility.PayloadNames);
         Assert.AreEqual(-1, compatibility.Payload[0]);
         Assert.AreEqual(2, compatibility.Payload[1]);
@@ -784,8 +784,8 @@ public sealed class MapControlEventSourceTests
             "VectorSymbolWorkingMemoryReleased",
             workingMemory.Name);
         Assert.AreSequenceEqual(
-            ["instanceBufferCount", "instanceCapacity", "placementCapacity",
-             "collisionCapacity", "accessibilityCapacity"],
+            new[] { "instanceBufferCount", "instanceCapacity", "placementCapacity",
+             "collisionCapacity", "accessibilityCapacity" },
             workingMemory.PayloadNames);
         Assert.AreEqual(15, workingMemory.Payload[0]);
         Assert.AreEqual(32768, workingMemory.Payload[1]);
@@ -835,15 +835,15 @@ public sealed class MapControlEventSourceTests
         MapControlEventSource.Log.GeometryStreamUploadTiming(4, 12, 10, 2, 8, 524280, 1.25);
         CapturedEvent frame = listener.Single(77);
         Assert.AreSequenceEqual(
-            ["rendererId", "frameId", "renderLockMilliseconds", "renderMilliseconds",
+            new[] { "rendererId", "frameId", "renderLockMilliseconds", "renderMilliseconds",
              "captureMilliseconds", "presentMilliseconds", "handoffMilliseconds",
-             "totalMilliseconds"],
+             "totalMilliseconds" },
             frame.PayloadNames);
         CapturedEvent stages = listener.Single(78);
         Assert.AreSequenceEqual(
-            ["rendererId", "frameId", "cameraMilliseconds", "commitMilliseconds",
+            new[] { "rendererId", "frameId", "cameraMilliseconds", "commitMilliseconds",
              "rasterMilliseconds", "polygonMilliseconds", "lineMilliseconds",
-             "symbolMilliseconds", "otherMilliseconds"],
+             "symbolMilliseconds", "otherMilliseconds" },
             stages.PayloadNames);
         Assert.AreEqual(4L, frame.Payload[0]);
         Assert.AreEqual(12L, frame.Payload[1]);
@@ -854,8 +854,8 @@ public sealed class MapControlEventSourceTests
         CapturedEvent uploads = listener.Single(80);
         Assert.AreEqual("GeometryStreamUploadTiming", uploads.Name);
         Assert.AreSequenceEqual(
-            ["rendererId", "frameId", "uploadCount", "discardCount",
-             "noOverwriteCount", "byteCount", "uploadMilliseconds"],
+            new[] { "rendererId", "frameId", "uploadCount", "discardCount",
+             "noOverwriteCount", "byteCount", "uploadMilliseconds" },
             uploads.PayloadNames);
         Assert.AreEqual(frame.Payload[0], uploads.Payload[0]);
         Assert.AreEqual(frame.Payload[1], uploads.Payload[1]);
@@ -887,7 +887,7 @@ public sealed class MapControlEventSourceTests
             0, 12, 669, 1430, 3, 1, nameof(InvalidOperationException), -1);
         CapturedEvent failure = listener.Single(79);
         Assert.AreSequenceEqual(
-            ["sourceKind", "zoom", "x", "y", "generation", "stage", "exceptionType", "hresult"],
+            new[] { "sourceKind", "zoom", "x", "y", "generation", "stage", "exceptionType", "hresult" },
             failure.PayloadNames);
         Assert.AreEqual(3L, failure.Payload[4]);
         Assert.AreEqual(1, failure.Payload[5]);
@@ -909,8 +909,8 @@ public sealed class MapControlEventSourceTests
         listener.Enable(EventLevel.Verbose, MapControlEventSource.Keywords.VectorTiles);
         MapControlEventSource.Log.VectorGlyphRangeBackpressure(32, 7);
         var captured = listener.Single(96);
-        Assert.AreSequenceEqual(["pendingRangeCount", "waitingRequestCount"], captured.PayloadNames);
-        Assert.AreSequenceEqual<object?>([32, 7], captured.Payload);
+        Assert.AreSequenceEqual(new[] { "pendingRangeCount", "waitingRequestCount" }, captured.PayloadNames);
+        Assert.AreSequenceEqual<object?>(new object?[] { 32, 7 }, captured.Payload);
         Assert.DoesNotContain(item => item.Id == 0, listener.Events);
     }
 
@@ -932,7 +932,9 @@ public sealed class MapControlEventSourceTests
         listener.Enable(EventLevel.Verbose, MapControlEventSource.Keywords.Device);
         MapControlEventSource.Log.GeometryStreamUploadTiming(4, 12, 10, 2, 8, 524280, 1.25);
         Assert.DoesNotContain(captured => captured.Id is 0 or 80, listener.Events);
-        Assert.AreEqual((EventKeywords)0x400, MapControlEventSource.Keywords.Frames);
+        listener.Enable(EventLevel.Verbose, (EventKeywords)0x400);
+        MapControlEventSource.Log.GeometryStreamUploadTiming(4, 12, 10, 2, 8, 524280, 1.25);
+        Assert.AreEqual("GeometryStreamUploadTiming", listener.Single(80).Name);
     }
 
     [TestMethod]
