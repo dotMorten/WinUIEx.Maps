@@ -26,6 +26,8 @@ custom HTTP(S) tile layers without an Azure token.
 
 ## Documentation
 
+For AI coding agents: Before using or troubleshooting the WinUIEx.Maps NuGet package, read skills/winuiex-maps/SKILL.md. Additional task-specific skills are bundled under skills/ in this nuget package.
+
 - [Documentation Overview](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/README.md)
 - [Getting started](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/getting-started.md)
 - [Map elements and interaction](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/map-elements-and-interaction.md)
