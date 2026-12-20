@@ -1,4 +1,3 @@
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -27,7 +26,8 @@ internal enum PresentationSurfaceMode
 /// <remarks>
 /// <para>
 /// Panel attachment, loaded/unloaded notifications, resize handling, and swap-chain
-/// association originate on the UI thread. Once initialized, <see cref="RequestRender"/>
+/// association originate on the UI thread. Resizes publish the latest panel dimensions
+/// for the render thread to apply before drawing. Once initialized, <see cref="RequestRender"/>
 /// wakes a background MTA render thread, which serializes clear, derived rendering, and
 /// present operations.
 /// </para>
@@ -75,6 +75,8 @@ internal abstract class DirectXRenderer : IDisposable
     private bool _threadRunning;
     private bool _disposed;
     private bool _attachmentReconciliationQueued;
+    private readonly object _surfaceSizeSync = new();
+    private RenderSurfaceSize? _pendingSurfaceSize;
     private volatile bool _needsRender;
     private PresentationSurfaceMode _presentationSurfaceMode;
     private float[] _clearColor = DefaultClearColor;
@@ -130,7 +132,7 @@ internal abstract class DirectXRenderer : IDisposable
             ReleasePointer(ref _swapChainPointer);
             SetSwapChainMemoryPressure(0);
             CreateSwapChain();
-            CreateSizeDependentResources();
+            CreateSizeDependentResources(_surfaceSize);
             RequestRender();
         }
     }
@@ -340,8 +342,16 @@ internal abstract class DirectXRenderer : IDisposable
             return;
         }
 
+        if (_panel is not null && _swapChainPointer != IntPtr.Zero)
+        {
+            SetSwapChain(_panel, IntPtr.Zero);
+        }
         DetachPanelEvents();
         _panel = panel;
+        if (_swapChainPointer != IntPtr.Zero)
+        {
+            SetSwapChain(panel, _swapChainPointer);
+        }
         panel.Loaded += OnPanelLoaded;
         panel.Unloaded += OnPanelUnloaded;
         panel.SizeChanged += OnPanelSizeChanged;
@@ -476,7 +486,7 @@ internal abstract class DirectXRenderer : IDisposable
     }
 
     /// <summary>
-    /// Recreates swap-chain-size resources for a resized panel or starts initialization if
+    /// Publishes the resized panel dimensions or starts initialization if
     /// the renderer is not yet ready.
     /// </summary>
     private void OnPanelSizeChanged(object sender, SizeChangedEventArgs e)
@@ -487,21 +497,38 @@ internal abstract class DirectXRenderer : IDisposable
 
     private void UpdatePanelSurface()
     {
-        if (_initialized)
+        if (_disposed || _panel is null)
         {
-            try
-            {
-                CreateSizeDependentResources();
-                RequestRender();
-            }
-            catch (Exception exception)
-            {
-                RaiseRendererFailed("The map surface could not be resized.", exception);
-            }
+            return;
         }
-        else
+
+        if (!_initialized)
         {
             Resume();
+            return;
+        }
+
+        // Waiting for a frame during XAML layout can pump messages and reenter layout.
+        RenderSurfaceSize size = CaptureSurfaceSize(_panel);
+        lock (_surfaceSizeSync)
+        {
+            _pendingSurfaceSize = size;
+        }
+        RequestRender();
+    }
+
+    private void ApplyPendingSurfaceSize()
+    {
+        RenderSurfaceSize? pending;
+        lock (_surfaceSizeSync)
+        {
+            pending = _pendingSurfaceSize;
+            _pendingSurfaceSize = null;
+        }
+
+        if (pending.HasValue || _renderTargetPointer == IntPtr.Zero)
+        {
+            CreateSizeDependentResources(pending ?? _surfaceSize);
         }
     }
 
@@ -545,11 +572,17 @@ internal abstract class DirectXRenderer : IDisposable
             return;
         }
 
-        EnsureRenderThread();
-        EnsureInitialized();
         if (_initialized)
         {
             UpdatePanelSurface();
+        }
+        else
+        {
+            EnsureInitialized(_panel);
+        }
+        if (_initialized)
+        {
+            EnsureRenderThread();
         }
     }
 
@@ -583,7 +616,7 @@ internal abstract class DirectXRenderer : IDisposable
     /// Called from the UI thread because swap-chain attachment touches the
     /// <see cref="SwapChainPanel"/>; drawing subsequently occurs on the render thread.
     /// </remarks>
-    private void EnsureInitialized()
+    private void EnsureInitialized(SwapChainPanel panel)
     {
         if (_initialized || _initializing || _disposed)
         {
@@ -591,7 +624,7 @@ internal abstract class DirectXRenderer : IDisposable
         }
 
         _initializing = true;
-        CaptureSurfaceSize();
+        _surfaceSize = CaptureSurfaceSize(panel);
         long startTimestamp = Stopwatch.GetTimestamp();
         bool succeeded = false;
         MapControlEventSource.Log.DeviceResourcesCreateStart(
@@ -605,7 +638,7 @@ internal abstract class DirectXRenderer : IDisposable
             lock (_renderLock)
             {
                 // Rasterizer creation depends on the selected target sample count.
-                CreateSizeDependentResources();
+                CreateSizeDependentResources(_surfaceSize);
                 CreateRendererResources();
             }
             _initialized = true;
@@ -686,7 +719,7 @@ internal abstract class DirectXRenderer : IDisposable
     /// Resizes swap-chain buffers and rebuilds the render-target view and viewport for the
     /// panel's current pixel dimensions.
     /// </summary>
-    private unsafe void CreateSizeDependentResources()
+    private unsafe void CreateSizeDependentResources(RenderSurfaceSize size)
     {
         lock (_renderLock)
         {
@@ -695,12 +728,11 @@ internal abstract class DirectXRenderer : IDisposable
                 return;
             }
 
-            RenderSurfaceSize previous = _surfaceSize;
-            CaptureSurfaceSize();
-            if (_renderTargetPointer != IntPtr.Zero && previous == _surfaceSize)
+            if (_renderTargetPointer != IntPtr.Zero && size == _surfaceSize)
             {
                 return;
             }
+            _surfaceSize = size;
 
             if (_contextPointer != IntPtr.Zero)
             {
@@ -767,20 +799,9 @@ internal abstract class DirectXRenderer : IDisposable
         }
     }
 
-    private void CaptureSurfaceSize()
-    {
-        if (_panel is not null)
-        {
-            lock (_renderLock)
-            {
-                _surfaceSize = new(
-                    Math.Max(1, _panel.ActualWidth),
-                    Math.Max(1, _panel.ActualHeight),
-                    _panel.CompositionScaleX,
-                    _panel.CompositionScaleY);
-            }
-        }
-    }
+    private static RenderSurfaceSize CaptureSurfaceSize(SwapChainPanel panel) =>
+        new(Math.Max(1, panel.ActualWidth), Math.Max(1, panel.ActualHeight),
+            panel.CompositionScaleX, panel.CompositionScaleY);
 
     /// <summary>
     /// Gets a nonzero integral swap-chain width from the attached panel.
@@ -842,15 +863,15 @@ internal abstract class DirectXRenderer : IDisposable
             {
                 if (_contextPointer == IntPtr.Zero ||
                     _swapChainPointer == IntPtr.Zero ||
-                    _renderTargetPointer == IntPtr.Zero ||
                     !HasRendererResources())
                 {
                     return;
                 }
 
                 _needsRender = false;
-                _frameId++;
                 acquired = traceFrame ? Stopwatch.GetTimestamp() : 0;
+                ApplyPendingSurfaceSize();
+                _frameId++;
                 Clear(_contextPointer, _renderTargetPointer, _clearColor);
                 SetRenderTarget(_contextPointer, _renderTargetPointer);
                 SetViewport(_contextPointer, _viewport);
@@ -907,16 +928,26 @@ internal abstract class DirectXRenderer : IDisposable
     private unsafe void CompleteFrameCaptures()
     {
         List<FrameCaptureRequest> requests = [];
-        while (_frameCaptureRequests.TryDequeue(
-            out FrameCaptureRequest? request))
+        lock (_frameCaptureSync)
         {
-            if (request.IsCompleted)
+            // A capture requested after a resize must not receive the previous frame.
+            lock (_surfaceSizeSync)
             {
-                request.DisposeCancellationRegistration();
+                if (_pendingSurfaceSize.HasValue)
+                {
+                    return;
+                }
             }
-            else
+            while (_frameCaptureRequests.TryDequeue(out FrameCaptureRequest? request))
             {
-                requests.Add(request);
+                if (request.IsCompleted)
+                {
+                    request.DisposeCancellationRegistration();
+                }
+                else
+                {
+                    requests.Add(request);
+                }
             }
         }
         if (requests.Count == 0)
@@ -1012,6 +1043,10 @@ internal abstract class DirectXRenderer : IDisposable
     {
         lock (_renderLock)
         {
+            lock (_surfaceSizeSync)
+            {
+                _pendingSurfaceSize = null;
+            }
             if (detachSwapChain && _panel is not null && _swapChainPointer != IntPtr.Zero)
             {
                 SetSwapChain(_panel, IntPtr.Zero);
@@ -1061,6 +1096,10 @@ internal abstract class DirectXRenderer : IDisposable
         _panel.SizeChanged -= OnPanelSizeChanged;
         _panel.CompositionScaleChanged -= OnPanelCompositionScaleChanged;
         _panel = null;
+        lock (_surfaceSizeSync)
+        {
+            _pendingSurfaceSize = null;
+        }
     }
 
     /// <summary>

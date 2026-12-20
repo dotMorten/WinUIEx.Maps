@@ -12,6 +12,77 @@ namespace WinUIEx.Maps.Tests.UITests;
 public sealed class RenderSurfaceTests
 {
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task SurfaceUpdateDoesNotWaitForBusyRenderThread(bool replacePanel) =>
+        MapControlTestHost.LoadUIAsync(
+            () => new Grid
+            {
+                Children =
+                {
+                    new SwapChainPanel { Width = 480, Height = 320 },
+                    new SwapChainPanel { Width = 240, Height = 160 },
+                },
+            },
+            async root =>
+            {
+                var host = (Grid)root;
+                var panel = (SwapChainPanel)host.Children[0];
+                var replacement = (SwapChainPanel)host.Children[1];
+                using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(15));
+                using var renderer = new BusyRenderer();
+                renderer.Attach(panel);
+                await renderer.Drawing.Task.WaitAsync(timeout.Token);
+                using RenderingEventListener events = new("RenderSurfaceChanged");
+
+                try
+                {
+                    panel.Width = 400;
+                    host.UpdateLayout();
+                    Assert.AreEqual(400d, panel.ActualWidth);
+                    panel.Width = 320;
+                    host.UpdateLayout();
+                    Assert.AreEqual(320d, panel.ActualWidth);
+                    if (replacePanel)
+                    {
+                        renderer.Attach(replacement);
+                    }
+                }
+                finally
+                {
+                    renderer.LayoutComplete.TrySetResult();
+                }
+
+                Assert.IsTrue(await renderer.LayoutReturnedDuringFrame.Task.WaitAsync(timeout.Token),
+                    "Layout waited for the render thread.");
+                MapRenderFrame frame = await renderer.CaptureFrameAsync(timeout.Token);
+                SwapChainPanel expected = replacePanel ? replacement : panel;
+                Assert.AreEqual((int)Math.Ceiling(expected.ActualWidth * expected.CompositionScaleX), frame.Width);
+                Assert.AreEqual((int)Math.Ceiling(expected.ActualHeight * expected.CompositionScaleY), frame.Height);
+                Assert.ContainsSingle(events.Events("RenderSurfaceChanged"));
+            });
+
+    private sealed class BusyRenderer : DirectXRenderer
+    {
+        internal readonly TaskCompletionSource Drawing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource LayoutComplete = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource<bool> LayoutReturnedDuringFrame = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override void CreateRendererResources() { }
+        protected override void ReleaseRendererResources() { }
+        protected override bool HasRendererResources() => true;
+
+        protected override void RenderFrame()
+        {
+            if (Drawing.TrySetResult())
+            {
+                // Bound the wait so a blocking resize fails instead of deadlocking the test.
+                LayoutReturnedDuringFrame.SetResult(LayoutComplete.Task.Wait(TimeSpan.FromSeconds(5)));
+            }
+        }
+    }
+
+    [TestMethod]
     public Task BackgroundColorChangesAndReplacementUpdateTheRenderedSurface() =>
         MapControlTestHost.LoadMapControlAsync(
             MapControlTestUtilities.InitialCenter,
@@ -75,7 +146,9 @@ public sealed class RenderSurfaceTests
                     map.Width = width;
                     map.Height = 480;
                     map.UpdateLayout();
-                    await MapControlTestUtilities.WaitForAsync(() => map.ActualWidth == width);
+                    // Layout rounds fractional physical pixels (e.g. 641 DIPs at 150%).
+                    double scale = map.XamlRoot.RasterizationScale;
+                    Assert.AreEqual((double)width, map.ActualWidth, 0.51 / scale);
                     MapRenderFrame frame;
                     ConnectedComponent[] icons;
                     do
@@ -86,8 +159,7 @@ public sealed class RenderSurfaceTests
                             frame, ConnectedComponentAnalyzer.Near(255, 0, 0, tolerance: 8),
                             minimumPixelCount: 20).ToArray();
                     } while (icons.Length == 0);
-                    double scale = map.XamlRoot.RasterizationScale;
-                    Assert.AreEqual((int)Math.Ceiling(width * scale), frame.Width);
+                    Assert.AreEqual((int)Math.Ceiling(map.ActualWidth * scale), frame.Width);
                     Assert.AreEqual((int)Math.Ceiling(480 * scale), frame.Height);
                     CapturedRenderingEvent surface = events.Events("RenderSurfaceChanged").Last();
                     Assert.AreEqual(frame.Width, Convert.ToInt32(surface.Payload[5]));
@@ -104,7 +176,7 @@ public sealed class RenderSurfaceTests
                     ConnectedComponent icon = Assert.ContainsSingle(icons);
                     Assert.AreEqual(frame.Width / 2d, icon.Bounds.CenterX, 2 * scale);
                     Assert.IsTrue(map.TryGetLocationFromOffset(
-                        new Point(width / 2d, 240), out var center));
+                        new Point(map.ActualWidth / 2d, 240), out var center));
                     Assert.AreEqual(map.Center!.Position.Longitude, center.Position.Longitude, 0.00001);
                     Assert.AreEqual(map.Center.Position.Latitude, center.Position.Latitude, 0.00001);
                     await frame.SavePngAsync(Path.Combine(
