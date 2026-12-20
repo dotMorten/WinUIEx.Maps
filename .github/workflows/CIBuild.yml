@@ -39,6 +39,15 @@ jobs:
         dotnet publish .\WinUIEx.Maps.Tests -c Release -p:Platform=x64 -o .\artifacts\NativeTests `
           -p:MapsPackageVersion=$version -p:RestoreConfigFile="$PWD\.github\NuGet.CI.config"
 
+    - name: Configure Azure Maps test credentials
+      env:
+        AZURE_MAPS_KEY: ${{ secrets.AZURE_MAPS_KEY }}
+      run: |
+        if ($env:AZURE_MAPS_KEY) {
+          @{ 'AzureMaps:MapServiceToken' = $env:AZURE_MAPS_KEY } | ConvertTo-Json -Compress |
+            dotnet user-secrets set --project .\WinUIEx.Maps.Tests
+        }
+
     - name: Run unit tests (Native AOT)
       timeout-minutes: 10
       run: >-
