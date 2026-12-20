@@ -13,34 +13,27 @@ The repository implementation is in `WinUIEx.Maps.Tests` and UI specific tests i
 
 ## Test architecture
 
-The executable starts Microsoft.Testing.Platform without creating a WinUI application or
-window. The first `MapControlTestHost.LoadUIAsync` call lazily starts
-`TestApplication` on a dedicated STA thread, creates one shared host window, and publishes
-its dispatcher through `MapControlTestHost`. Runner shutdown closes the application only
-when a UI test initialized it. Because the self-hosted executable owns both the runner and
-WinUI application, referenced control-library PRI resources and `Themes/Generic.xaml` load
-normally. The host window does not permanently contain the control under test.
+`TestApplication.OnLaunched` creates one shared window, registers its dispatcher with
+`UITestMethodAttribute`, and runs Microsoft.Testing.Platform. Use `[UITestMethod]` for
+tests that access WinUI and `[TestMethod]` for ordinary tests. The application closes the
+window when the runner exits. The host window does not permanently contain the control under test.
 Its `TitleBar` keeps the window title and shows the current UI test method as its subtitle;
 preserve the `[CallerMemberName]` flow through every `LoadUIAsync` overload.
 
-Each test must use `MapControlTestHost.LoadMapControlAsync`:
+Derive fixtures that need a loaded control from `MapControlTestHost`:
 
 ```csharp
-[TestMethod]
-public Task MouseWheel_ZoomsIn() =>
-    MapControlTestHost.LoadMapControlAsync(
+[UITestMethod]
+public async Task MouseWheel_ZoomsIn()
+{
+    var map = await LoadMapControlAsync(
         MapControlTestUtilities.InitialCenter,
-        MapControlTestUtilities.InitialZoomLevel,
-        async map =>
-        {
-            await SetupMapAsync(map);
-            UiInputInjector input =
-                UiInputInjector.ForElement(MapControlTestHost.Window, map);
-
-            input.Mouse.Wheel(120);
-
-            await WaitForAsync(() => map.ZoomLevel == 6);
-        });
+        MapControlTestUtilities.InitialZoomLevel);
+    await SetupMapAsync(map);
+    UiInputInjector input = UiInputInjector.ForElement(Window, map);
+    input.Mouse.Wheel(120);
+    await WaitForAsync(() => map.ZoomLevel == 6);
+}
 ```
 
 Use the center/zoom overload whenever the initial camera is test setup rather than behavior
@@ -52,31 +45,23 @@ setting those properties after `Loaded`.
 For another WinUI control, use `LoadUIAsync`:
 
 ```csharp
-await MapControlTestHost.LoadUIAsync(
-    () => new Button { Content = "Test" },
-    async element =>
-    {
-        var button = (Button)element;
-        // The callback runs on the WinUI thread after Loaded.
-        await ExerciseControlAsync(button);
-    });
+var button = await LoadUIAsync(new Button { Content = "Test" });
+await ExerciseControlAsync(button);
 ```
 
-`LoadUIAsync` creates and attaches the element on the UI thread, waits for `Loaded`, invokes
-the callback, and removes the element in a `finally` block. `LoadMapControlAsync` additionally
-disposes the map after detachment. Do not use test fields or `[TestInitialize]` to retain
-controls across tests.
+`LoadUIAsync` attaches the element and returns it after `Loaded`. The inherited
+`[TestCleanup]` removes it even on failure. Use `await UnloadUIAsync()` before loading a
+second element in the same test. Tests that only need UI-thread access need no host.
 
 ## UI-thread rules
 
-The creator and callback execute on the WinUI thread. Create and configure dependency
-objects, brushes, `IconElement` instances, layers, and collections inside those callbacks.
+`[UITestMethod]` runs on the WinUI thread. Create and configure dependency objects,
+brushes, `IconElement` instances, layers, and collections directly in the test.
 Do not keep static XAML objects such as a shared `FontIcon`; they are thread-affine and may
 retain a `XamlRoot` or visual parent across tests.
 
-Async callbacks resume on the WinUI dispatcher synchronization context. Poll control
-properties directly inside the callback rather than repeatedly dispatching with
-`MapControlTestHost.RunAsync`.
+Await helpers and poll control properties directly. Normal awaits resume on the WinUI
+dispatcher synchronization context.
 
 ## Input injection
 
@@ -390,13 +375,13 @@ Architecture-specific examples use x64. Select x86 or ARM64 when validating thos
 targets.
 
 ```powershell
-dotnet run --project .\WinUIEx.Maps.Tests\WinUIEx.Maps.Tests.csproj --no-restore -p:Platform=x64
+dotnet publish .\WinUIEx.Maps.Tests -c Release -p:Platform=x64 -o .\artifacts\NativeTests
 ```
 
 Then run:
 
 ```powershell
-dotnet test .\WinUIEx.Maps.Tests\WinUIEx.Maps.Tests.csproj --no-restore -p:Platform=x64
+dotnet test --test-modules "artifacts\NativeTests\WinUIEx.Maps.Tests.exe"
 dotnet build .\MapSample\MapSample.csproj --no-restore -p:Platform=x64
 git diff --check
 ```

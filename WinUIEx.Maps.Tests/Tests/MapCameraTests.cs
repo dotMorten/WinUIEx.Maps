@@ -114,9 +114,9 @@ public sealed class MapCameraTests
     }
 
     [TestMethod]
-    [DataRow(2, 1)]
-    [DataRow(0.5, -1)]
-    [DataRow(1, 0)]
+    [DataRow(2d, 1d)]
+    [DataRow(0.5, -1d)]
+    [DataRow(1d, 0d)]
     public void PinchScaleConvertsToAdditiveZoomDelta(double scale, double expectedZoomDelta)
     {
         Assert.IsTrue(MapCamera.TryGetZoomDeltaFromScale(scale, out double zoomDelta));
@@ -125,8 +125,8 @@ public sealed class MapCameraTests
     }
 
     [TestMethod]
-    [DataRow(0)]
-    [DataRow(-1)]
+    [DataRow(0d)]
+    [DataRow(-1d)]
     [DataRow(double.NaN)]
     [DataRow(double.PositiveInfinity)]
     public void InvalidPinchScaleIsRejected(double scale)
@@ -256,8 +256,8 @@ public sealed class MapCameraTests
     }
 
     [TestMethod]
-    [DataRow(90)]
-    [DataRow(-90)]
+    [DataRow(90d)]
+    [DataRow(-90d)]
     public void LatitudeIsClampedToWebMercator(double latitude)
     {
         MapScene scene = MapCamera.CreateScene(0, latitude, 4, 512, 512);
@@ -282,23 +282,23 @@ public sealed class MapCameraTests
     }
 
     [TestMethod]
-    [DataRow(0, 0)]
-    [DataRow(360, 0)]
-    [DataRow(450, 90)]
-    [DataRow(-90, 270)]
-    [DataRow(double.NaN, 0)]
+    [DataRow(0d, 0d)]
+    [DataRow(360d, 0d)]
+    [DataRow(450d, 90d)]
+    [DataRow(-90d, 270d)]
+    [DataRow(double.NaN, 0d)]
     public void HeadingIsNormalized(double heading, double expected)
     {
         Assert.AreEqual(expected, MapCamera.NormalizeHeading(heading));
     }
 
     [TestMethod]
-    [DataRow(-1, 0)]
-    [DataRow(0, 0)]
-    [DataRow(30, 30)]
-    [DataRow(60, 60)]
-    [DataRow(61, 60)]
-    [DataRow(double.NaN, 0)]
+    [DataRow(-1d, 0d)]
+    [DataRow(0d, 0d)]
+    [DataRow(30d, 30d)]
+    [DataRow(60d, 60d)]
+    [DataRow(61d, 60d)]
+    [DataRow(double.NaN, 0d)]
     public void PitchIsNormalized(double pitch, double expected)
     {
         Assert.AreEqual(expected, MapCamera.NormalizePitch(pitch));
@@ -530,9 +530,9 @@ public sealed class MapCameraTests
     }
 
     [TestMethod]
-    [DataRow(0, 120, -80)]
-    [DataRow(30, -75, 110)]
-    [DataRow(60, 95, -140)]
+    [DataRow(0d, 120d, -80d)]
+    [DataRow(30d, -75d, 110d)]
+    [DataRow(60d, 95d, -140d)]
     public void ProjectivePanTransformMatchesCameraProjection(
         double pitch,
         double offsetX,
@@ -661,11 +661,11 @@ public sealed class MapCameraTests
     }
 
     [TestMethod]
-    [DataRow(-1, 300)]
-    [DataRow(1001, 300)]
-    [DataRow(500, -1)]
-    [DataRow(500, 601)]
-    [DataRow(double.NaN, 300)]
+    [DataRow(-1d, 300d)]
+    [DataRow(1001d, 300d)]
+    [DataRow(500d, -1d)]
+    [DataRow(500d, 601d)]
+    [DataRow(double.NaN, 300d)]
     public void LocationFromOffsetRejectsPointsOutsideViewport(double x, double y)
     {
         Assert.IsFalse(MapCamera.TryGetLocationFromOffset(
@@ -718,8 +718,8 @@ public sealed class MapCameraTests
     }
 
     [TestMethod]
-    [DataRow(MapCamera.MaximumLatitude, 300)]
-    [DataRow(-MapCamera.MaximumLatitude, 44)]
+    [DataRow(MapCamera.MaximumLatitude, 300d)]
+    [DataRow(-MapCamera.MaximumLatitude, 44d)]
     public void VerticalWorldEdgeMayReachViewportCenter(
         double latitude,
         double expectedTileTop)
@@ -768,8 +768,8 @@ public sealed class MapCameraTests
     }
 
     [TestMethod]
-    [DataRow(80)]
-    [DataRow(-80)]
+    [DataRow(80d)]
+    [DataRow(-80d)]
     public void ProjectionPreservesMercatorNorthSouthDirection(double locationLatitude)
     {
         Assert.IsTrue(MapCamera.TryProjectLocation(
@@ -782,8 +782,8 @@ public sealed class MapCameraTests
     }
 
     [TestMethod]
-    [DataRow(double.NaN, 0)]
-    [DataRow(0, double.PositiveInfinity)]
+    [DataRow(double.NaN, 0d)]
+    [DataRow(0d, double.PositiveInfinity)]
     public void ProjectionRejectsNonFiniteLocation(double longitude, double latitude)
     {
         Assert.IsFalse(MapCamera.TryProjectLocation(
@@ -794,12 +794,12 @@ public sealed class MapCameraTests
     }
 
     [TestMethod]
-    [DataRow(-16, -31, 32, 32, true)]
-    [DataRow(999, 599, 32, 32, true)]
-    [DataRow(1000, 100, 32, 32, false)]
-    [DataRow(-32, 100, 32, 32, false)]
-    [DataRow(100, 600, 32, 32, false)]
-    [DataRow(100, -32, 32, 32, false)]
+    [DataRow(-16d, -31d, 32d, 32d, true)]
+    [DataRow(999d, 599d, 32d, 32d, true)]
+    [DataRow(1000d, 100d, 32d, 32d, false)]
+    [DataRow(-32d, 100d, 32d, 32d, false)]
+    [DataRow(100d, 600d, 32d, 32d, false)]
+    [DataRow(100d, -32d, 32d, 32d, false)]
     public void RectangleCullingIncludesOnlyViewportIntersections(
         double left,
         double top,

@@ -55,8 +55,7 @@ public sealed class BuildingOutlineClippingTests
         {
             renderer.SetCameraTargetImmediately(longitude, source.TileCenter.Latitude, 4 + offset, width, 256);
             MapRenderFrame frame = renderer.CaptureOffscreenFrameForBenchmark();
-            string directory = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
-                "..", "..", "..", "..", "..", "artifacts", "azure-buildings"));
+            string directory = Path.Combine(AppContext.BaseDirectory, "TestResults", "azure-buildings");
             Directory.CreateDirectory(directory);
             await frame.SavePngAsync(Path.Combine(directory,
                 FormattableString.Invariant($"seam-fixture-{samples}-{opacity}-{offset}.png")));

@@ -7,7 +7,7 @@
     xmlns:maps="using:WinUIEx.Maps">
     <Page.Resources>
         <controls:RouteStepIconConverter x:Key="RouteStepIconConverter" />
-        <Flyout x:Key="TrafficIncidentFlyout">
+        <Flyout x:Name="TrafficIncidentFlyout" x:FieldModifier="internal">
             <Flyout.FlyoutPresenterStyle>
                 <Style TargetType="FlyoutPresenter">
                     <Setter Property="Padding" Value="16" />
@@ -40,14 +40,14 @@
                 <TextBlock Grid.Column="1" Text="{x:Bind Label}" TextWrapping="Wrap" />
             </Grid>
         </DataTemplate>
-        <MenuFlyout x:Key="MapContextMenu" Closed="MapContextMenu_Closed">
+        <MenuFlyout x:Name="MapContextMenu" x:FieldModifier="internal" Closed="MapContextMenu_Closed">
             <MenuFlyoutItem IsEnabled="False" />
             <MenuFlyoutSeparator />
             <MenuFlyoutItem Text="Drop pin" Click="DropPin_Click" AutomationProperties.AutomationId="DropPin">
                 <MenuFlyoutItem.Icon><SymbolIcon Symbol="MapPin" /></MenuFlyoutItem.Icon>
             </MenuFlyoutItem>
         </MenuFlyout>
-        <MenuFlyout x:Key="PinContextMenu" Closed="PinContextMenu_Closed">
+        <MenuFlyout x:Name="PinContextMenu" x:FieldModifier="internal" Closed="PinContextMenu_Closed">
             <MenuFlyoutItem Text="Directions to here" Click="PinDirectionsTo_Click" AutomationProperties.AutomationId="PinDirectionsTo">
                 <MenuFlyoutItem.Icon>
                     <PathIcon Data="F0 M10,0 L20,10 10,20 0,10 Z M10,2 L2,10 10,18 18,10 Z M6,14 L6,8 11,8 11,5 16,9 11,13 11,10 8,10 8,14 Z" />

@@ -382,7 +382,7 @@ public sealed partial class MainPage : Page
         _selectionRequest.Cancel();
         UpdateTrafficIncidentDetails(args);
         var options = new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = args.Position };
-        ((Flyout)Resources["TrafficIncidentFlyout"]).ShowAt(Map, options);
+        TrafficIncidentFlyout.ShowAt(Map, options);
     }
 
     internal void UpdateTrafficIncidentDetails(AzureTrafficIncidentEventArgs args)
@@ -424,7 +424,7 @@ public sealed partial class MainPage : Page
         _selectionRequest.Cancel();
         _contextLocation = location;
         var position = location.Position;
-        var menu = (MenuFlyout)Resources["MapContextMenu"];
+        var menu = MapContextMenu;
         ((MenuFlyoutItem)menu.Items[0]).Text = FormattableString.Invariant(
             $"Latitude: {position.Latitude:F5}, Longitude: {position.Longitude:F5}");
         menu.ShowAt(Map, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = args.GetPosition(Map) });
@@ -442,7 +442,7 @@ public sealed partial class MainPage : Page
     {
         _selectionRequest.Cancel();
         _contextPlace = place;
-        var menu = (MenuFlyout)Resources["PinContextMenu"];
+        var menu = PinContextMenu;
         bool saved = _favorites.Contains(place);
         menu.Items[2].Visibility = saved ? Visibility.Collapsed : Visibility.Visible;
         menu.Items[3].Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
@@ -1059,7 +1059,7 @@ public sealed partial class MainPage : Page
         }
         else
         {
-            ((Flyout)Resources["TrafficIncidentFlyout"]).Hide();
+            TrafficIncidentFlyout.Hide();
             Map.Layers.Remove(_trafficLayer);
         }
     }
@@ -1067,10 +1067,10 @@ public sealed partial class MainPage : Page
     private void Exit_Click(object sender, RoutedEventArgs e) => _window.Close();
     private void CancelRequests()
     {
-        ((Flyout)Resources["TrafficIncidentFlyout"]).Hide();
-        ((MenuFlyout)Resources["MapContextMenu"]).Hide();
+        TrafficIncidentFlyout.Hide();
+        MapContextMenu.Hide();
         _contextLocation = null;
-        ((MenuFlyout)Resources["PinContextMenu"]).Hide();
+        PinContextMenu.Hide();
         _contextPlace = null;
         _tokenRequest.Cancel();
         _routeRequest.Cancel();

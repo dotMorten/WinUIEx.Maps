@@ -194,8 +194,7 @@ public sealed class BuildingFootprintRenderingTests
                 unexpected++;
             frames.Add(FormattableString.Invariant($"{frame},{sourceZoom + 0.03:F2},{red},True"));
         }
-        string directory = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
-            "..", "..", "..", "..", "..", "artifacts", "azure-buildings"));
+        string directory = Path.Combine(AppContext.BaseDirectory, "TestResults", "azure-buildings");
         Directory.CreateDirectory(directory);
         string suffix = sourceZoom == 15 ? "current" : "16-current";
         await File.WriteAllLinesAsync(Path.Combine(directory, $"threshold-{suffix}.csv"), frames);

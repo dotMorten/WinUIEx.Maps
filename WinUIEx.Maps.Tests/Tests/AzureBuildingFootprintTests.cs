@@ -9,9 +9,9 @@ namespace WinUIEx.Maps.Tests;
 
 [TestClass]
 [DoNotParallelize]
-public sealed class AzureBuildingFootprintTests
+public sealed class AzureBuildingFootprintTests : MapControlTestHost
 {
-    [TestMethod]
+    [UITestMethod]
     [DataRow(18, false)]
     [DataRow(18, true)]
     [DataRow(22, false)]
@@ -26,42 +26,37 @@ public sealed class AzureBuildingFootprintTests
         using RenderingEventListener listener = new(
             "VectorStyleCompatibilityIssue", "VectorPolygonRenderBatch",
             "VectorTileCommitSummary", "TileRequestFailed", "RendererFailure");
-        await MapControlTestHost.LoadMapControlAsync(
-            new BasicGeoposition { Latitude = 47.6162, Longitude = -122.337 },
-            zoom, async map =>
+        var map = await LoadMapControlAsync(new BasicGeoposition { Latitude = 47.6162, Longitude = -122.337 }, zoom);
+        if (overview)
+        {
+            map.Width = 1600;
+            map.Height = 1000;
+            map.Center = new Geopoint(new BasicGeoposition
             {
-                if (overview)
-                {
-                    map.Width = 1600;
-                    map.Height = 1000;
-                    map.Center = new Geopoint(new BasicGeoposition
-                    {
-                        Latitude = zoom == 19 ? 47.6092 : 47.6168,
-                        Longitude = zoom == 19 ? -122.3350 : -122.3382,
-                    });
-                    map.UpdateLayout();
-                }
-                map.Language = "en-US";
-                map.MapServiceToken = token;
-                map.MapStyle = MapStyle.Road;
-                using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(90));
-                MapRenderFrame frame = await map.CaptureRenderedFrameAsync(timeout.Token);
-                string directory = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
-                    "..", "..", "..", "..", "..", "artifacts", "azure-buildings"));
-                Directory.CreateDirectory(directory);
-                string suffix = zoom == 19 ? "rainier-current" :
-                    overview ? "overview-current" : zoom == 18 ? "current" : "22-current";
-                await frame.SavePngAsync(Path.Combine(directory, $"seattle-{suffix}.png"));
-                string[] names = ["VectorStyleCompatibilityIssue", "VectorPolygonRenderBatch",
-                    "VectorTileCommitSummary", "TileRequestFailed", "RendererFailure"];
-                await File.WriteAllLinesAsync(Path.Combine(directory, $"events-{suffix}.txt"),
-                    names.SelectMany(name => listener.Events(name).Select(e =>
-                        name + ": " + string.Join(", ", e.Payload))));
-                Assert.IsEmpty(listener.Events("TileRequestFailed"));
-                Assert.IsEmpty(listener.Events("RendererFailure"));
-                Assert.IsNotEmpty(listener.Events("VectorPolygonRenderBatch"));
-                Assert.AreEqual(0, Convert.ToInt32(listener.Events("VectorPolygonRenderBatch").Last().Payload[4]));
+                Latitude = zoom == 19 ? 47.6092 : 47.6168,
+                Longitude = zoom == 19 ? -122.3350 : -122.3382,
             });
+            map.UpdateLayout();
+        }
+        map.Language = "en-US";
+        map.MapServiceToken = token;
+        map.MapStyle = MapStyle.Road;
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(90));
+        MapRenderFrame frame = await map.CaptureRenderedFrameAsync(timeout.Token);
+        string directory = Path.Combine(AppContext.BaseDirectory, "TestResults", "azure-buildings");
+        Directory.CreateDirectory(directory);
+        string suffix = zoom == 19 ? "rainier-current" :
+            overview ? "overview-current" : zoom == 18 ? "current" : "22-current";
+        await frame.SavePngAsync(Path.Combine(directory, $"seattle-{suffix}.png"));
+        string[] names = ["VectorStyleCompatibilityIssue", "VectorPolygonRenderBatch",
+            "VectorTileCommitSummary", "TileRequestFailed", "RendererFailure"];
+        await File.WriteAllLinesAsync(Path.Combine(directory, $"events-{suffix}.txt"),
+            names.SelectMany(name => listener.Events(name).Select(e =>
+                name + ": " + string.Join(", ", e.Payload))));
+        Assert.IsEmpty(listener.Events("TileRequestFailed"));
+        Assert.IsEmpty(listener.Events("RendererFailure"));
+        Assert.IsNotEmpty(listener.Events("VectorPolygonRenderBatch"));
+        Assert.AreEqual(0, Convert.ToInt32(listener.Events("VectorPolygonRenderBatch").Last().Payload[4]));
     }
 
     [TestMethod]
@@ -96,8 +91,7 @@ public sealed class AzureBuildingFootprintTests
                 }
             }
         }
-        string directory = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
-            "..", "..", "..", "..", "..", "artifacts", "azure-buildings"));
+        string directory = Path.Combine(AppContext.BaseDirectory, "TestResults", "azure-buildings");
         Directory.CreateDirectory(directory);
         await File.WriteAllLinesAsync(Path.Combine(directory, "rainier-clip-edges.csv"), edges, timeout.Token);
         Assert.IsGreaterThan(1, edges.Count);
@@ -116,8 +110,7 @@ public sealed class AzureBuildingFootprintTests
             AzureVectorStyleProvider.GetAssetPaths(MapStyle.Road).Style,
             token!, "application/json", 4 * 1024 * 1024, timeout.Token);
         using JsonDocument document = JsonDocument.Parse(json.Memory);
-        string directory = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
-            "..", "..", "..", "..", "..", "artifacts", "azure-buildings"));
+        string directory = Path.Combine(AppContext.BaseDirectory, "TestResults", "azure-buildings");
         Directory.CreateDirectory(directory);
         JsonElement footprintLayer = document.RootElement.GetProperty("layers").EnumerateArray()
             .Single(layer => layer.GetProperty("type").GetString() == "fill" &&

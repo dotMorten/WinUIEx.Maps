@@ -2,6 +2,7 @@ using WinUIEx.Maps.Rendering.Diagnostics;
 using WinUIEx.Maps.Rendering;
 using System.Collections.Concurrent;
 using System.Diagnostics.Tracing;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -218,6 +219,8 @@ public sealed class MapControlEventSourceTests
     }
 
     [TestMethod]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Tests manifest generation for a fixed provider with primitive payloads, not arbitrary EventSource types.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2111", Justification = "Manifest generation inspects event metadata and never invokes inherited EventSource.Write overloads.")]
     public void ProviderManifestCanBeGenerated()
     {
         Assert.IsNull(MapControlEventSource.Log.ConstructionException);
@@ -394,7 +397,7 @@ public sealed class MapControlEventSourceTests
 
         Assert.AreEqual("WinUIEx.Maps.MapControl", controlType.FullName);
         Assert.AreEqual("WinUIEx.Maps", controlType.Assembly.GetName().Name);
-        Assert.IsNull(controlType.Assembly.GetType("MapControl.MapControl"));
+        Assert.IsNull(Type.GetType("MapControl.MapControl, WinUIEx.Maps"));
     }
 
     [TestMethod]
@@ -799,8 +802,7 @@ public sealed class MapControlEventSourceTests
     [TestMethod]
     public void EventIdsAreUniqueAndContiguous()
     {
-        EventAttribute[] events = typeof(MapControlEventSource)
-            .GetMethods(BindingFlags.Instance | BindingFlags.Public)
+        EventAttribute[] events = GetProviderMethods()
             .Select(method => method.GetCustomAttribute<EventAttribute>())
             .OfType<EventAttribute>()
             .ToArray();
@@ -866,7 +868,7 @@ public sealed class MapControlEventSourceTests
         Assert.AreEqual(1.25d, uploads.Payload[6]);
         foreach (string name in new[] { "RenderFrameTiming", "MapFrameStageTiming", "GeometryStreamUploadTiming" })
         {
-            MethodInfo method = typeof(MapControlEventSource).GetMethod(name)!;
+            MethodInfo method = GetProviderMethods().Single(m => m.Name == name);
             EventAttribute attribute = method.GetCustomAttribute<EventAttribute>()!;
             Assert.AreEqual(EventLevel.Verbose, attribute.Level);
             Assert.AreEqual(MapControlEventSource.Keywords.Frames, attribute.Keywords);
@@ -968,8 +970,7 @@ public sealed class MapControlEventSourceTests
             "Network",
             typeof(HttpRequestException).FullName!);
 
-        MethodInfo[] eventMethods = typeof(MapControlEventSource)
-            .GetMethods(BindingFlags.Instance | BindingFlags.Public)
+        MethodInfo[] eventMethods = GetProviderMethods()
             .Where(method => method.GetCustomAttribute<EventAttribute>() is not null)
             .ToArray();
         Assert.DoesNotContain(
@@ -995,8 +996,7 @@ public sealed class MapControlEventSourceTests
         Type controlType = typeof(global::WinUIEx.Maps.MapControl);
 
         Assert.IsNull(controlType.GetEvent("MapServiceErrorOccurred"));
-        Assert.IsNull(controlType.Assembly.GetType(
-            "MapControl.MapControlMapServiceErrorOccurredEventArgs"));
+        Assert.IsNull(Type.GetType("MapControl.MapControlMapServiceErrorOccurredEventArgs, WinUIEx.Maps"));
     }
 
     [TestMethod]
@@ -1030,8 +1030,7 @@ public sealed class MapControlEventSourceTests
     [TestMethod]
     public void MapIconServiceDoesNotOwnXamlRoot()
     {
-        Type serviceType = typeof(global::WinUIEx.Maps.MapControl).Assembly.GetType(
-            "WinUIEx.Maps.MapIconService")!;
+        Type serviceType = typeof(MapIconService);
         FieldInfo[] fields = serviceType.GetFields(
             BindingFlags.Instance | BindingFlags.NonPublic);
         MethodInfo[] methods = serviceType.GetMethods(
@@ -1053,6 +1052,11 @@ public sealed class MapControlEventSourceTests
     private static bool ContainsXamlRoot(Type type) =>
         type == typeof(Microsoft.UI.Xaml.XamlRoot) ||
         type.GenericTypeArguments.Any(ContainsXamlRoot);
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "DeclaredOnly excludes the reflection-based Write overloads on EventSource.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2111", Justification = "Only the provider's declared event metadata is inspected, never inherited Write methods.")]
+    private static MethodInfo[] GetProviderMethods() =>
+        typeof(MapControlEventSource).GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
 
     private sealed class TestEventListener : EventListener
     {

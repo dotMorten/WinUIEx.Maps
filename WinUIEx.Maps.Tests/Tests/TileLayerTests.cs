@@ -21,7 +21,7 @@ public sealed class TileLayerTests
         Assert.AreEqual(typeof(MapLayer), type.BaseType);
         foreach (string name in new[] { "Bounds", "TileSize", "MinZoom", "MaxZoom",
             "MinSourceZoom", "MaxSourceZoom", "FadeDuration" })
-            AssertDependencyProperty(type, name);
+            AssertDependencyProperty(type.GetField(name + "Property"));
         foreach (string name in new[] { "TileUrl", "StyleUrl", "RequestHeaders", "Subdomains", "IsTMS" })
             Assert.IsNull(type.GetProperty(name));
         var factory = type.GetMethod("CreateTileRequestHandler", BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -207,7 +207,7 @@ public sealed class TileLayerTests
             nameof(MapLayer.Opacity),
         })
         {
-            AssertDependencyProperty(typeof(MapLayer), name);
+            AssertDependencyProperty(typeof(MapLayer).GetField(name + "Property"));
         }
         foreach (string name in new[]
         {
@@ -225,7 +225,7 @@ public sealed class TileLayerTests
             nameof(TileLayer.FadeDuration),
         })
         {
-            AssertDependencyProperty(typeof(TileLayer), name);
+            AssertDependencyProperty(typeof(TileLayer).GetField(name + "Property"));
         }
         PropertyInfo id = typeof(TileLayer).GetProperty(nameof(TileLayer.Id))!;
         Assert.IsTrue(id.CanRead);
@@ -235,17 +235,14 @@ public sealed class TileLayerTests
             BindingFlags.Instance | BindingFlags.NonPublic)!;
         Assert.IsTrue(createSnapshot.IsVirtual);
         Assert.IsFalse(createSnapshot.IsPublic);
-        Assert.IsNull(typeof(TileLayer).Assembly.GetType("WinUIEx.Maps.TileSource"));
+        Assert.IsNull(Type.GetType("WinUIEx.Maps.TileSource, WinUIEx.Maps"));
         Assert.AreEqual(typeof(MapLayer), typeof(AzureTileLayer).BaseType);
         Assert.IsTrue(typeof(AzureTileLayer).IsAbstract);
         Assert.IsTrue(typeof(AzureTileLayer).IsAssignableFrom(typeof(AzureBaseTileLayer)));
         Assert.IsTrue(typeof(AzureBaseTileLayer).IsSealed);
-        Assert.IsNull(typeof(TileLayer).Assembly.GetType(
-            "WinUIEx.Maps.Rendering.TileManager"));
-        Assert.IsNull(typeof(TileLayer).Assembly.GetType(
-            "WinUIEx.Maps.Rendering.CustomRasterTileManager"));
-        Assert.IsNull(typeof(TileLayer).Assembly.GetType(
-            "WinUIEx.Maps.Rendering.AzureMapsTileSource"));
+        Assert.IsNull(Type.GetType("WinUIEx.Maps.Rendering.TileManager, WinUIEx.Maps"));
+        Assert.IsNull(Type.GetType("WinUIEx.Maps.Rendering.CustomRasterTileManager, WinUIEx.Maps"));
+        Assert.IsNull(Type.GetType("WinUIEx.Maps.Rendering.AzureMapsTileSource, WinUIEx.Maps"));
     }
 
     [TestMethod]
@@ -379,11 +376,11 @@ public sealed class TileLayerTests
     }
 
     [TestMethod]
-    [DataRow(0, 300, 0.5, 0)]
-    [DataRow(150, 300, 0.5, 0.25)]
-    [DataRow(300, 300, 0.5, 0.5)]
-    [DataRow(0, 0, 0.5, 0.5)]
-    [DataRow(600, 300, 1, 1)]
+    [DataRow(0d, 300d, 0.5, 0d)]
+    [DataRow(150d, 300d, 0.5, 0.25)]
+    [DataRow(300d, 300d, 0.5, 0.5)]
+    [DataRow(0d, 0d, 0.5, 0.5)]
+    [DataRow(600d, 300d, 1d, 1d)]
     public void FadeMultipliesLayerOpacity(
         double elapsedMilliseconds,
         double fadeMilliseconds,
@@ -854,12 +851,10 @@ public sealed class TileLayerTests
             512,
             requestHeaders);
 
-    private static void AssertDependencyProperty(Type type, string name)
+    private static void AssertDependencyProperty(FieldInfo? field)
     {
-        FieldInfo field = type.GetField(
-            name + "Property",
-            BindingFlags.Public | BindingFlags.Static)!;
         Assert.IsNotNull(field);
+        Assert.IsTrue(field.IsStatic);
         Assert.AreEqual(typeof(DependencyProperty), field.FieldType);
         Assert.IsTrue(field.IsInitOnly);
     }

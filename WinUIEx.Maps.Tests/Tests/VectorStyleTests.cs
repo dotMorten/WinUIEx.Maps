@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -2874,7 +2873,7 @@ public sealed class VectorStyleTests
                 "minzoom": 14.25, "maxzoom": 14.28125,
                 """);
         await assets.PrepareTexturesAsync(features, 14, CancellationToken.None);
-        object cache = CreateResolutionCache(features, assets);
+        var cache = CreateResolutionCache(features, assets);
 
         object below = GetCachedResolution(cache, family, 14.24);
         object visible = GetCachedResolution(cache, family, 14.25);
@@ -2908,7 +2907,7 @@ public sealed class VectorStyleTests
         (VectorStyleAssets assets, VectorTileFeatureCollection features) =
             CreateCacheTestStyle(family, properties);
         await assets.PrepareTexturesAsync(features, 14, CancellationToken.None);
-        object cache = CreateResolutionCache(features, assets);
+        var cache = CreateResolutionCache(features, assets);
         object first = GetCachedResolution(cache, family, 14.25);
         object next = GetCachedResolution(cache, family, 14.265625);
 
@@ -2950,7 +2949,7 @@ public sealed class VectorStyleTests
                 ['R'] = new('R', GlyphBitmap(8, 128), 2, 2, 0, 2, 3),
             }));
         await assets.PrepareTexturesAsync(features, 14, CancellationToken.None);
-        object cache = CreateResolutionCache(features, assets);
+        var cache = CreateResolutionCache(features, assets);
         var first = (VectorSymbolResolution)GetCachedResolution(
             cache, "symbol", 14.25);
         Assert.AreSame(first, GetCachedResolution(cache, "symbol", 14.265625));
@@ -2971,7 +2970,7 @@ public sealed class VectorStyleTests
             CreateCacheTestStyle("symbol", """
                 "layout":{"text-field":"R"},
                 """);
-        object cache = CreateResolutionCache(features, assets);
+        var cache = CreateResolutionCache(features, assets);
         var missing = (VectorSymbolResolution)GetCachedResolution(
             cache, "symbol", 14.25);
         Assert.AreEqual(1, missing.UnavailableGlyphCount);
@@ -2995,7 +2994,7 @@ public sealed class VectorStyleTests
     {
         (VectorStyleAssets assets, VectorTileFeatureCollection features) =
             CreateCacheTestStyle("symbol", string.Empty);
-        object cache = CreateResolutionCache(features, assets);
+        var cache = CreateResolutionCache(features, assets);
         var missing = (VectorSymbolResolution)GetCachedResolution(
             cache, "symbol", 14.25);
         Assert.AreEqual(1, missing.UnavailableSpriteCount);
@@ -3017,7 +3016,7 @@ public sealed class VectorStyleTests
                 "paint":{"line-pattern":"marker"},
                 """);
         await assets.PrepareTexturesAsync(features, 14, CancellationToken.None);
-        object cache = CreateResolutionCache(features, assets);
+        var cache = CreateResolutionCache(features, assets);
         object below = GetCachedResolution(cache, "symbol", 14.24);
         object visible = GetCachedResolution(cache, "symbol", 14.25);
         Assert.AreEqual(0, GetResolvedItemCount(below));
@@ -3076,7 +3075,7 @@ public sealed class VectorStyleTests
     {
         var (assets, features) = CreateCacheTestStyle(family,
             "\"minzoom\":14,\"maxzoom\":15," + properties);
-        object cache = CreateResolutionCache(features, assets);
+        var cache = CreateResolutionCache(features, assets);
         object below = GetCachedResolution(cache, family, 13);
         Assert.AreEqual(0, GetResolvedItemCount(below));
         Assert.AreSame(below, GetCachedResolution(cache, family, 13.5));
@@ -3102,7 +3101,7 @@ public sealed class VectorStyleTests
         features = new VectorTileFeatureCollection(
             Enumerable.Repeat(features.Features[0], 256).Concat(CreateLineFeatures().Features).ToArray());
         await assets.PrepareTexturesAsync(features, 14, CancellationToken.None);
-        object cache = CreateResolutionCache(features, assets);
+        var cache = CreateResolutionCache(features, assets);
         object first = GetCachedResolution(cache, "symbol", 14);
         GetCachedResolution(cache, "symbol", 14.001);
         long before = GC.GetAllocatedBytesForCurrentThread();
@@ -3127,7 +3126,7 @@ public sealed class VectorStyleTests
     {
         var (assets, features) = CreateCacheTestStyle(family, properties);
         await assets.PrepareTexturesAsync(features, 14, CancellationToken.None);
-        object cache = CreateResolutionCache(features, assets);
+        var cache = CreateResolutionCache(features, assets);
         object first = GetCachedResolution(cache, family, 14);
         Assert.AreSame(first, GetCachedResolution(cache, family, 14.49));
         object next = GetCachedResolution(cache, family, 14.5);
@@ -3144,7 +3143,7 @@ public sealed class VectorStyleTests
     {
         var (assets, features) = CreateCacheTestStyle(family, properties);
         await assets.PrepareTexturesAsync(features, 14, CancellationToken.None);
-        object cache = CreateResolutionCache(features, assets);
+        var cache = CreateResolutionCache(features, assets);
         object first = GetCachedResolution(cache, family, 13);
         Assert.AreSame(first, GetCachedResolution(cache, family, 14));
         object middle = GetCachedResolution(cache, family, 14.25);
@@ -3196,7 +3195,7 @@ public sealed class VectorStyleTests
             "filter":["step",["zoom"],true,14.5,"invalid"],
             "paint":{"line-width":["zoom"]},
             """);
-        object cache = CreateResolutionCache(features, assets);
+        var cache = CreateResolutionCache(features, assets);
         var valid = (VectorSymbolResolution)GetCachedResolution(cache, "symbol", 14);
         var invalid = (VectorSymbolResolution)GetCachedResolution(cache, "symbol", 14.5);
         Assert.AreNotSame(valid, invalid);
@@ -3258,37 +3257,22 @@ public sealed class VectorStyleTests
         });
     }
 
-    private static object CreateResolutionCache(
+    private static MapRenderer.VectorTileCacheEntry CreateResolutionCache(
         VectorTileFeatureCollection features,
-        VectorStyleAssets assets)
-    {
-        Type type = typeof(MapRenderer).GetNestedType(
-            "VectorTileCacheEntry", BindingFlags.NonPublic)!;
-        return Activator.CreateInstance(
-            type,
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-            binder: null,
-            args: [features, assets, (int)MapStyle.Road],
-            culture: null)!;
-    }
+        VectorStyleAssets assets) => new(features, assets, (int)MapStyle.Road);
 
     private static object GetCachedResolution(
-        object cache,
+        MapRenderer.VectorTileCacheEntry cache,
         string family,
         double zoom,
         double textScaleFactor = 1)
     {
-        string method = family switch
+        return family switch
         {
-            "line" => "GetLines",
-            "fill" => "GetPolygons",
-            _ => "GetSymbols",
+            "line" => cache.GetLines(zoom, false, double.PositiveInfinity),
+            "fill" => cache.GetPolygons(zoom, false, double.PositiveInfinity),
+            _ => cache.GetSymbols(zoom, textScaleFactor),
         };
-        return cache.GetType().GetMethod(
-            method,
-            BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(
-                cache,
-                family == "symbol" ? [zoom, textScaleFactor] : [zoom, false, double.PositiveInfinity])!;
     }
 
     private static VectorTileSymbol[] ExpandGlyphs(VectorSymbolResolution resolution) =>

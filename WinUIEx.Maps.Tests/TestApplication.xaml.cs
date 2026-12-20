@@ -1,6 +1,6 @@
+global using Microsoft.VisualStudio.TestTools.UnitTesting.AppContainer;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Windows.Foundation;
 using Windows.Graphics;
 using WinUIEx.Maps.Tests.UITestHelpers;
 
@@ -10,8 +10,11 @@ public sealed partial class TestApplication : Application
 {
     public TestApplication() => InitializeComponent();
 
-    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // Native MSTest discovery checks for the test DLL relative to the working directory.
+        Environment.CurrentDirectory = AppContext.BaseDirectory;
+        UnhandledException += (_, e) => Console.Error.WriteLine($"{e.Message}: {e.Exception}");
         var titleBar = new TitleBar
         {
             Title = "UI Tests",
@@ -42,19 +45,8 @@ public sealed partial class TestApplication : Application
         window.ExtendsContentIntoTitleBar = true;
         window.SetTitleBar(titleBar);
 
-        MapControlTestHost.Initialize(this, window, titleBar, contentHost);
-        TypedEventHandler<object, WindowActivatedEventArgs>? activatedHandler = null;
-        activatedHandler = (_, eventArgs) =>
-        {
-            if (eventArgs.WindowActivationState == WindowActivationState.Deactivated)
-            {
-                return;
-            }
-
-            window.Activated -= activatedHandler;
-            window.DispatcherQueue.TryEnqueue(MapControlTestHost.CompleteInitialization);
-        };
-        window.Activated += activatedHandler;
+        MapControlTestHost.Initialize(window, titleBar, contentHost);
+        UITestMethodAttribute.DispatcherQueue = window.DispatcherQueue;
         window.Activate();
         double scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(window)) / 96d;
         window.AppWindow.Resize(new SizeInt32((int)(800 * scale), (int)(600 * scale)));
@@ -63,9 +55,22 @@ public sealed partial class TestApplication : Application
         {
             presenter.IsAlwaysOnTop = true;
         }
+        try
+        {
+            Environment.ExitCode = await MicrosoftTestingPlatformApplication.RunAsync(
+                Environment.GetCommandLineArgs()[1..]);
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine(exception);
+            Environment.ExitCode = 1;
+        }
+        finally
+        {
+            window.Close();
+            Exit();
+        }
     }
-
-    internal void Stop() => Exit();
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint window);

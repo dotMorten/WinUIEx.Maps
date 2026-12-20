@@ -608,9 +608,9 @@ public sealed class RasterTileManagerTests
     }
 
     [TestMethod]
-    [DataRow(4, 4, 9, 9, true)]
-    [DataRow(5, 4, 9, 9, false)]
-    [DataRow(4, 4, 10, 9, false)]
+    [DataRow(4L, 4L, 9L, 9L, true)]
+    [DataRow(5L, 4L, 9L, 9L, false)]
+    [DataRow(4L, 4L, 10L, 9L, false)]
     public void AttemptRecordingRequiresOriginalGenerationAndScene(
         long currentGeneration,
         long workGeneration,
@@ -724,11 +724,11 @@ public sealed class RasterTileManagerTests
     }
 
     [TestMethod]
-    [DataRow(4, 7, true)]
-    [DataRow(4, 8, false)]
+    [DataRow(4d, 7, true)]
+    [DataRow(4d, 8, false)]
     [DataRow(4.99, 7, true)]
     [DataRow(4.99, 8, false)]
-    [DataRow(4, 18, false)]
+    [DataRow(4d, 18, false)]
     public void SceneEnumerationRejectsStaleMuchFinerZoom(
         double displayZoom,
         int tileZoom,

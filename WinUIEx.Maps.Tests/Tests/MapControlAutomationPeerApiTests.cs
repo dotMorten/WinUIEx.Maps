@@ -35,9 +35,10 @@ public sealed class MapControlAutomationPeerApiTests
             nameof(MapControlAutomationPeer.MaxZoom),
             nameof(MapControlAutomationPeer.ZoomLevel),
         ];
+        var publicProperties = type.GetProperties();
         foreach (string property in properties)
         {
-            Assert.IsNotNull(type.GetProperty(property), property);
+            Assert.Contains(candidate => candidate.Name == property, publicProperties, property);
         }
 
         Assert.IsNotNull(type.GetMethod(

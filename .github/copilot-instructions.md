@@ -83,8 +83,11 @@
   Never switch WinUI executable projects to AnyCPU.
 - Architecture-specific examples use x64; select x86 or ARM64 when validating those
   targets.
-- From the repository root, run the unit suite with:
-  `dotnet test .\WinUIEx.Maps.Tests\WinUIEx.Maps.Tests.csproj --no-restore -p:Platform=x64`.
+- From the repository root, publish the Native AOT test runner with
+  `dotnet publish .\WinUIEx.Maps.Tests -c Release -p:Platform=x64 -o .\artifacts\NativeTests`.
+  Run the CI unit suite with
+  `dotnet test --test-modules "artifacts\NativeTests\WinUIEx.Maps.Tests.exe" --filter "FullyQualifiedName!~.UITests."`.
+  Omit the filter for the full suite on an interactive desktop.
 - Validate the packaged sample with:
   `dotnet build .\MapSample\MapSample.csproj --no-restore -p:Platform=x64`.
   Use the `winui-dev-workflow` `BuildAndRun.ps1`/`winapp run` flow when launch behavior must

@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Xaml;
 using WinUIEx.Maps.Rendering;
 
@@ -17,7 +18,13 @@ public sealed class AzureLayerApiTests
         Assert.AreEqual(0, typeof(AzureTileLayer).GetConstructors().Length);
         Assert.IsTrue(typeof(AzureTileLayer).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)
             .All(c => c.IsAssembly));
-        foreach (Type type in new[] { typeof(AzureTrafficLayer), typeof(AzureWeatherLayer), typeof(AzureBaseTileLayer) })
+        AssertAzureLayer(typeof(AzureTrafficLayer));
+        AssertAzureLayer(typeof(AzureWeatherLayer));
+        AssertAzureLayer(typeof(AzureBaseTileLayer));
+
+        static void AssertAzureLayer(
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+            Type type)
         {
             Assert.AreEqual(typeof(AzureTileLayer), type.BaseType);
             Assert.IsTrue(type.IsSealed);
@@ -27,20 +34,21 @@ public sealed class AzureLayerApiTests
         Assert.IsFalse(typeof(AzureBaseTileLayer).IsPublic);
         Assert.IsTrue(typeof(AzureTrafficLayer).IsPublic);
         Assert.IsTrue(typeof(AzureWeatherLayer).IsPublic);
-        Assert.IsNull(typeof(MapLayer).Assembly.GetType("WinUIEx.Maps.TrafficLayer"));
-        Assert.IsNull(typeof(MapLayer).Assembly.GetType("WinUIEx.Maps.WeatherLayer"));
+        Assert.IsNull(Type.GetType("WinUIEx.Maps.TrafficLayer, WinUIEx.Maps"));
+        Assert.IsNull(Type.GetType("WinUIEx.Maps.WeatherLayer, WinUIEx.Maps"));
         Assert.IsNull(typeof(AzureTrafficLayer).GetField("RoadLineOpacity"));
         Assert.AreEqual(0.5, typeof(AzureTrafficLayer)
             .GetField("RoadLineOpacity", BindingFlags.Static | BindingFlags.NonPublic)!.GetRawConstantValue());
         Assert.AreEqual(typeof(double), typeof(AzureTrafficLayer).GetProperty(nameof(AzureTrafficLayer.MinIncidentZoom))!.PropertyType);
-        foreach (var (type, name) in new[]
-        {
-            (typeof(AzureTrafficLayer), nameof(AzureTrafficLayer.FlowStyle)),
-            (typeof(AzureTrafficLayer), nameof(AzureTrafficLayer.ShowIncidents)),
-            (typeof(AzureTrafficLayer), nameof(AzureTrafficLayer.MinIncidentZoom)),
-            (typeof(AzureWeatherLayer), nameof(AzureWeatherLayer.Kind)),
-            (typeof(AzureWeatherLayer), nameof(AzureWeatherLayer.Timestamp)),
-        })
+        AssertProperty(typeof(AzureTrafficLayer), nameof(AzureTrafficLayer.FlowStyle));
+        AssertProperty(typeof(AzureTrafficLayer), nameof(AzureTrafficLayer.ShowIncidents));
+        AssertProperty(typeof(AzureTrafficLayer), nameof(AzureTrafficLayer.MinIncidentZoom));
+        AssertProperty(typeof(AzureWeatherLayer), nameof(AzureWeatherLayer.Kind));
+        AssertProperty(typeof(AzureWeatherLayer), nameof(AzureWeatherLayer.Timestamp));
+
+        static void AssertProperty(
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicFields)]
+            Type type, string name)
         {
             Assert.IsNotNull(type.GetProperty(name));
             Assert.AreEqual(typeof(DependencyProperty), type.GetField(name + "Property")!.FieldType);
@@ -59,8 +67,9 @@ public sealed class AzureLayerApiTests
     [TestMethod]
     public void IncidentDetailsAreReadOnlyAndMapOptionalTileFields()
     {
+        var properties = typeof(AzureTrafficIncidentEventArgs).GetProperties();
         foreach (string name in new[] { "Position", "Description", "Delay", "Title", "IncidentType", "StartTime", "EndTime" })
-            Assert.IsFalse(typeof(AzureTrafficIncidentEventArgs).GetProperty(name)!.CanWrite);
+            Assert.IsFalse(Assert.ContainsSingle(property => property.Name == name, properties).CanWrite);
         var location = new Windows.Devices.Geolocation.Geopoint(new() { Latitude = 47, Longitude = -122 });
         VectorTileFeature feature = new("Traffic incident POI", VectorTileGeometryType.Point, [], [
             new("id", VectorTileValue.FromString("fixture")),

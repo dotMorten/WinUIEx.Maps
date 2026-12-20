@@ -7,7 +7,7 @@ namespace WinUIEx.Maps.Tests.UITests;
 
 [TestClass]
 [DoNotParallelize]
-public sealed class MapControlViewTests
+public sealed class MapControlViewTests : MapControlTestHost
 {
     private static readonly BasicGeoposition InitialCenter = new()
     {
@@ -15,430 +15,385 @@ public sealed class MapControlViewTests
         Longitude = 20,
     };
 
-    [TestMethod]
-    public Task BowZoomOutToContainingViewDoesNotBounce() =>
-        MapControlTestHost.LoadMapControlAsync(
-            new BasicGeoposition { Longitude = 20.1, Latitude = 10 }, 15, async map =>
-            {
-                map.ApplyAnimationsEnabled(true);
-                await MapControlTestUtilities.WaitForDisplayedCameraAsync(map, map.Center!.Position, 15);
-                using var events = new RenderingEventListener("CameraViewChangeRequested", "CameraTargetChanged");
-                Task<bool> transition = map.TrySetViewAsync(
-                    new Geopoint(InitialCenter), 10, 0, 0, MapAnimationKind.Bow);
-                double minimumZoom = 15;
-                while (!transition.IsCompleted)
-                {
-                    Assert.IsTrue(map.TryGetDisplayedCamera(out _, out double zoom, out _, out _));
-                    minimumZoom = Math.Min(minimumZoom, zoom);
-                    await Task.Delay(10);
-                }
-                Assert.IsTrue(await transition);
-                Assert.IsGreaterThanOrEqualTo(10 - 0.001, minimumZoom);
-                Assert.AreEqual((int)MapAnimationKind.Bow,
-                    events.Events("CameraViewChangeRequested").Single().Payload[0]);
-                Assert.IsNotEmpty(events.Events("CameraTargetChanged"));
-                AssertDisplayedView(map, InitialCenter, 10, 0, 0);
-            });
+    [UITestMethod]
+    public async Task BowZoomOutToContainingViewDoesNotBounce()
+    {
+        var map = await LoadMapControlAsync(new BasicGeoposition { Longitude = 20.1, Latitude = 10 }, 15);
+        map.ApplyAnimationsEnabled(true);
+        await MapControlTestUtilities.WaitForDisplayedCameraAsync(map, map.Center!.Position, 15);
+        using var events = new RenderingEventListener("CameraViewChangeRequested", "CameraTargetChanged");
+        Task<bool> transition = map.TrySetViewAsync(
+            new Geopoint(InitialCenter), 10, 0, 0, MapAnimationKind.Bow);
+        double minimumZoom = 15;
+        while (!transition.IsCompleted)
+        {
+            Assert.IsTrue(map.TryGetDisplayedCamera(out _, out double zoom, out _, out _));
+            minimumZoom = Math.Min(minimumZoom, zoom);
+            await Task.Delay(10);
+        }
+        Assert.IsTrue(await transition);
+        Assert.IsGreaterThanOrEqualTo(10 - 0.001, minimumZoom);
+        Assert.AreEqual((int)MapAnimationKind.Bow,
+            events.Events("CameraViewChangeRequested").Single().Payload[0]);
+        Assert.IsNotEmpty(events.Events("CameraTargetChanged"));
+        AssertDisplayedView(map, InitialCenter, 10, 0, 0);
+    }
 
-    [TestMethod]
-    public Task NoneAppliesCenterZoomHeadingAndPitchImmediately() =>
-        MapControlTestHost.LoadMapControlAsync(
+    [UITestMethod]
+    public async Task NoneAppliesCenterZoomHeadingAndPitchImmediately()
+    {
+        var map = await LoadMapControlAsync(InitialCenter, 3);
+        var center = new Geopoint(new BasicGeoposition
+        {
+            Latitude = 47.61,
+            Longitude = -122.33,
+        });
+
+        bool succeeded = await map.TrySetViewAsync(
+            center,
+            7.5,
+            450,
+            75,
+            MapAnimationKind.None);
+
+        Assert.IsTrue(succeeded);
+        Assert.AreEqual(
+            center.Position.Latitude,
+            map.Center!.Position.Latitude,
+            0.000000001);
+        Assert.AreEqual(
+            center.Position.Longitude,
+            map.Center.Position.Longitude,
+            0.000000001);
+        Assert.AreEqual(7.5, map.ZoomLevel);
+        Assert.AreEqual(90, map.Heading);
+        Assert.AreEqual(MapCamera.MaximumPitch, map.Pitch);
+        AssertDisplayedView(
+            map,
+            center.Position,
+            7.5,
+            90,
+            MapCamera.MaximumPitch);
+    }
+
+    [UITestMethod]
+    public async Task NullOptionalValuesPreserveCurrentViewValues()
+    {
+        var map = await LoadMapControlAsync(InitialCenter, 5);
+        map.Heading = 25;
+        map.Pitch = 15;
+        await MapControlTestUtilities.WaitForDisplayedCameraAsync(
+            map,
             InitialCenter,
-            3,
-            async map =>
-            {
-                var center = new Geopoint(new BasicGeoposition
-                {
-                    Latitude = 47.61,
-                    Longitude = -122.33,
-                });
+            5);
+        var center = new Geopoint(new BasicGeoposition
+        {
+            Latitude = -33.86,
+            Longitude = 151.21,
+        });
 
-                bool succeeded = await map.TrySetViewAsync(
-                    center,
-                    7.5,
-                    450,
-                    75,
-                    MapAnimationKind.None);
+        bool succeeded = await map.TrySetViewAsync(
+            center,
+            null,
+            null,
+            null,
+            MapAnimationKind.None);
 
-                Assert.IsTrue(succeeded);
-                Assert.AreEqual(
-                    center.Position.Latitude,
-                    map.Center!.Position.Latitude,
-                    0.000000001);
-                Assert.AreEqual(
-                    center.Position.Longitude,
-                    map.Center.Position.Longitude,
-                    0.000000001);
-                Assert.AreEqual(7.5, map.ZoomLevel);
-                Assert.AreEqual(90, map.Heading);
-                Assert.AreEqual(MapCamera.MaximumPitch, map.Pitch);
-                AssertDisplayedView(
-                    map,
-                    center.Position,
-                    7.5,
-                    90,
-                    MapCamera.MaximumPitch);
-            });
+        Assert.IsTrue(succeeded);
+        Assert.AreEqual(5, map.ZoomLevel);
+        Assert.AreEqual(25, map.Heading);
+        Assert.AreEqual(15, map.Pitch);
+        AssertDisplayedView(map, center.Position, 5, 25, 15);
+    }
 
-    [TestMethod]
-    public Task NullOptionalValuesPreserveCurrentViewValues() =>
-        MapControlTestHost.LoadMapControlAsync(
-            InitialCenter,
-            5,
-            async map =>
-            {
-                map.Heading = 25;
-                map.Pitch = 15;
-                await MapControlTestUtilities.WaitForDisplayedCameraAsync(
-                    map,
-                    InitialCenter,
-                    5);
-                var center = new Geopoint(new BasicGeoposition
-                {
-                    Latitude = -33.86,
-                    Longitude = 151.21,
-                });
-
-                bool succeeded = await map.TrySetViewAsync(
-                    center,
-                    null,
-                    null,
-                    null,
-                    MapAnimationKind.None);
-
-                Assert.IsTrue(succeeded);
-                Assert.AreEqual(5, map.ZoomLevel);
-                Assert.AreEqual(25, map.Heading);
-                Assert.AreEqual(15, map.Pitch);
-                AssertDisplayedView(map, center.Position, 5, 25, 15);
-            });
-
-    [TestMethod]
+    [UITestMethod]
     [DataRow(MapAnimationKind.Default)]
     [DataRow(MapAnimationKind.Linear)]
     [DataRow(MapAnimationKind.Bow)]
-    public Task AnimatedKindsCompleteAtRequestedView(MapAnimationKind animation) =>
-        MapControlTestHost.LoadMapControlAsync(
-            InitialCenter,
-            4,
-            async map =>
-            {
-                var center = new Geopoint(new BasicGeoposition
-                {
-                    Latitude = 11,
-                    Longitude = 21,
-                });
+    public async Task AnimatedKindsCompleteAtRequestedView(MapAnimationKind animation)
+    {
+        var map = await LoadMapControlAsync(InitialCenter, 4);
+        var center = new Geopoint(new BasicGeoposition
+        {
+            Latitude = 11,
+            Longitude = 21,
+        });
 
-                bool succeeded = await map.TrySetViewAsync(
-                    center,
-                    4.5,
-                    30,
-                    10,
-                    animation);
+        bool succeeded = await map.TrySetViewAsync(
+            center,
+            4.5,
+            30,
+            10,
+            animation);
 
-                Assert.IsTrue(succeeded);
-                AssertDisplayedView(map, center.Position, 4.5, 30, 10);
-            });
+        Assert.IsTrue(succeeded);
+        AssertDisplayedView(map, center.Position, 4.5, 30, 10);
+    }
 
-    [TestMethod]
-    public Task DefaultFlightFromWorldToSeattleRemainsAtFinalDisplayedView() =>
-        MapControlTestHost.LoadMapControlAsync(
-            new BasicGeoposition
-            {
-                Latitude = 0,
-                Longitude = 0,
-            },
-            1,
-            async map =>
-            {
-                var center = new Geopoint(new BasicGeoposition
-                {
-                    Latitude = 47.6062,
-                    Longitude = -122.3321,
-                });
+    [UITestMethod]
+    public async Task DefaultFlightFromWorldToSeattleRemainsAtFinalDisplayedView()
+    {
+        var map = await LoadMapControlAsync(new BasicGeoposition
+        {
+            Latitude = 0,
+            Longitude = 0,
+        }, 1);
+        var center = new Geopoint(new BasicGeoposition
+        {
+            Latitude = 47.6062,
+            Longitude = -122.3321,
+        });
 
-                Assert.IsTrue(await map.TrySetViewAsync(
-                    center,
-                    15,
-                    30,
-                    10,
-                    MapAnimationKind.Default));
+        Assert.IsTrue(await map.TrySetViewAsync(
+            center,
+            15,
+            30,
+            10,
+            MapAnimationKind.Default));
 
-                using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));
-                await map.CaptureRenderedFrameAsync(timeout.Token);
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));
+        await map.CaptureRenderedFrameAsync(timeout.Token);
 
-                AssertDisplayedView(map, center.Position, 15, 30, 10);
-            });
+        AssertDisplayedView(map, center.Position, 15, 30, 10);
+    }
 
-    [TestMethod]
+    [UITestMethod]
     [DataRow(MapAnimationKind.Default)]
     [DataRow(MapAnimationKind.Linear)]
     [DataRow(MapAnimationKind.Bow)]
-    public Task ReducedMotionOverridesRequestedAnimation(MapAnimationKind animation) =>
-        MapControlTestHost.LoadMapControlAsync(
-            InitialCenter,
-            4,
-            async map =>
+    public async Task ReducedMotionOverridesRequestedAnimation(MapAnimationKind animation)
+    {
+        var map = await LoadMapControlAsync(InitialCenter, 4);
+        map.ApplyAnimationsEnabled(false);
+        var center = new Geopoint(new BasicGeoposition
+        {
+            Latitude = -33.86,
+            Longitude = 151.21,
+        });
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        Task<bool> operation = map.TrySetViewAsync(
+            center,
+            8,
+            270,
+            45,
+            animation);
+
+        Assert.IsTrue(await operation);
+        stopwatch.Stop();
+        Assert.IsLessThan(200, stopwatch.ElapsedMilliseconds);
+        AssertDisplayedView(map, center.Position, 8, 270, 45);
+    }
+
+    [UITestMethod]
+    public async Task DisablingAnimationsCompletesPendingViewImmediately()
+    {
+        var map = await LoadMapControlAsync(InitialCenter, 3);
+        map.ApplyAnimationsEnabled(true);
+        var center = new Geopoint(new BasicGeoposition
+        {
+            Latitude = 60,
+            Longitude = 120,
+        });
+        Task<bool> operation = map.TrySetViewAsync(
+            center,
+            10,
+            180,
+            30,
+            MapAnimationKind.Bow);
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        map.ApplyAnimationsEnabled(false);
+
+        Assert.IsTrue(await operation);
+        stopwatch.Stop();
+        Assert.IsLessThan(200, stopwatch.ElapsedMilliseconds);
+        AssertDisplayedView(map, center.Position, 10, 180, 30);
+    }
+
+    [UITestMethod]
+    public async Task ReducedMotionPublishesZeroFadeWithoutChangingLayerSetting()
+    {
+        var map = await LoadMapControlAsync(InitialCenter, 3);
+        TimeSpan configuredFade = TimeSpan.FromMilliseconds(750);
+        var layer = new TileLayer(new TileLayerOptions
+        {
+            TileUrl = "https://example.com/{z}/{x}/{y}.png",
+            FadeDuration = configuredFade,
+        });
+
+        LayerSnapshotPublication reducedMotion =
+            MapControl.CreateLayerSnapshotPublication(
+                null,
+                new MapLayer[] { layer },
+                animationsEnabled: false);
+        LayerSnapshotPublication animationsEnabled =
+            MapControl.CreateLayerSnapshotPublication(
+                null,
+                new MapLayer[] { layer },
+                animationsEnabled: true);
+
+        Assert.AreEqual(TimeSpan.Zero, reducedMotion.RasterLayers[0].FadeDuration);
+        Assert.AreEqual(TimeSpan.Zero, reducedMotion.RenderPlan[0].FadeDuration);
+        Assert.AreEqual(
+            configuredFade,
+            animationsEnabled.RasterLayers[0].FadeDuration);
+        Assert.AreEqual(
+            configuredFade,
+            animationsEnabled.RenderPlan[0].FadeDuration);
+        Assert.AreEqual(configuredFade, layer.FadeDuration);
+    }
+
+    [UITestMethod]
+    public async Task NewViewRequestReturnsFalseForInterruptedAnimation()
+    {
+        var map = await LoadMapControlAsync(InitialCenter, 3);
+        Task<bool> interrupted = map.TrySetViewAsync(
+            new Geopoint(new BasicGeoposition
             {
-                map.ApplyAnimationsEnabled(false);
-                var center = new Geopoint(new BasicGeoposition
-                {
-                    Latitude = -33.86,
-                    Longitude = 151.21,
-                });
+                Latitude = 40,
+                Longitude = 80,
+            }),
+            10,
+            180,
+            30,
+            MapAnimationKind.Default);
+        var finalCenter = new Geopoint(new BasicGeoposition
+        {
+            Latitude = -20,
+            Longitude = -60,
+        });
 
-                var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-                Task<bool> operation = map.TrySetViewAsync(
-                    center,
-                    8,
-                    270,
-                    45,
-                    animation);
+        Task<bool> replacement = map.TrySetViewAsync(
+            finalCenter,
+            6,
+            270,
+            20,
+            MapAnimationKind.None);
 
-                Assert.IsTrue(await operation);
-                stopwatch.Stop();
-                Assert.IsLessThan(200, stopwatch.ElapsedMilliseconds);
-                AssertDisplayedView(map, center.Position, 8, 270, 45);
-            });
+        Assert.IsFalse(await interrupted);
+        Assert.IsTrue(await replacement);
+        AssertDisplayedView(map, finalCenter.Position, 6, 270, 20);
+    }
 
-    [TestMethod]
-    public Task DisablingAnimationsCompletesPendingViewImmediately() =>
-        MapControlTestHost.LoadMapControlAsync(
-            InitialCenter,
-            3,
-            async map =>
+    [UITestMethod]
+    public async Task DirectCameraPropertyChangeInterruptsPendingView()
+    {
+        var map = await LoadMapControlAsync(InitialCenter, 3);
+        Task<bool> interrupted = map.TrySetViewAsync(
+            new Geopoint(new BasicGeoposition
             {
-                map.ApplyAnimationsEnabled(true);
-                var center = new Geopoint(new BasicGeoposition
-                {
-                    Latitude = 60,
-                    Longitude = 120,
-                });
-                Task<bool> operation = map.TrySetViewAsync(
-                    center,
-                    10,
-                    180,
-                    30,
-                    MapAnimationKind.Bow);
+                Latitude = 40,
+                Longitude = 80,
+            }),
+            10,
+            180,
+            30,
+            MapAnimationKind.Default);
 
-                var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-                map.ApplyAnimationsEnabled(false);
+        map.ZoomLevel = 4;
 
-                Assert.IsTrue(await operation);
-                stopwatch.Stop();
-                Assert.IsLessThan(200, stopwatch.ElapsedMilliseconds);
-                AssertDisplayedView(map, center.Position, 10, 180, 30);
-            });
+        Assert.IsFalse(await interrupted);
+        await MapControlTestUtilities.WaitForDisplayedZoomAsync(map, 4);
+    }
 
-    [TestMethod]
-    public Task ReducedMotionPublishesZeroFadeWithoutChangingLayerSetting() =>
-        MapControlTestHost.LoadMapControlAsync(
-            InitialCenter,
-            3,
-            map =>
-            {
-                TimeSpan configuredFade = TimeSpan.FromMilliseconds(750);
-                var layer = new TileLayer(new TileLayerOptions
-                {
-                    TileUrl = "https://example.com/{z}/{x}/{y}.png",
-                    FadeDuration = configuredFade,
-                });
+    [UITestMethod]
+    public async Task CenterAndNullableOverloadsPreserveUnspecifiedValues()
+    {
+        var map = await LoadMapControlAsync(InitialCenter, 5);
+        Geopoint firstCenter = new(new BasicGeoposition
+        {
+            Latitude = 12,
+            Longitude = 22,
+        });
+        Assert.IsTrue(await map.TrySetViewAsync(firstCenter));
+        AssertDisplayedView(map, firstCenter.Position, 5, 0, 0);
 
-                LayerSnapshotPublication reducedMotion =
-                    MapControl.CreateLayerSnapshotPublication(
-                        null,
-                        new MapLayer[] { layer },
-                        animationsEnabled: false);
-                LayerSnapshotPublication animationsEnabled =
-                    MapControl.CreateLayerSnapshotPublication(
-                        null,
-                        new MapLayer[] { layer },
-                        animationsEnabled: true);
+        Geopoint secondCenter = new(new BasicGeoposition
+        {
+            Latitude = 13,
+            Longitude = 23,
+        });
+        Assert.IsTrue(await map.TrySetViewAsync(secondCenter, 6));
+        AssertDisplayedView(map, secondCenter.Position, 6, 0, 0);
 
-                Assert.AreEqual(TimeSpan.Zero, reducedMotion.RasterLayers[0].FadeDuration);
-                Assert.AreEqual(TimeSpan.Zero, reducedMotion.RenderPlan[0].FadeDuration);
-                Assert.AreEqual(
-                    configuredFade,
-                    animationsEnabled.RasterLayers[0].FadeDuration);
-                Assert.AreEqual(
-                    configuredFade,
-                    animationsEnabled.RenderPlan[0].FadeDuration);
-                Assert.AreEqual(configuredFade, layer.FadeDuration);
-                return Task.CompletedTask;
-            });
+        Geopoint thirdCenter = new(new BasicGeoposition
+        {
+            Latitude = 14,
+            Longitude = 24,
+        });
+        Assert.IsTrue(await map.TrySetViewAsync(
+            thirdCenter,
+            7,
+            45,
+            20));
+        AssertDisplayedView(map, thirdCenter.Position, 7, 45, 20);
+    }
 
-    [TestMethod]
-    public Task NewViewRequestReturnsFalseForInterruptedAnimation() =>
-        MapControlTestHost.LoadMapControlAsync(
-            InitialCenter,
-            3,
-            async map =>
-            {
-                Task<bool> interrupted = map.TrySetViewAsync(
-                    new Geopoint(new BasicGeoposition
-                    {
-                        Latitude = 40,
-                        Longitude = 80,
-                    }),
-                    10,
-                    180,
-                    30,
-                    MapAnimationKind.Default);
-                var finalCenter = new Geopoint(new BasicGeoposition
-                {
-                    Latitude = -20,
-                    Longitude = -60,
-                });
+    [UITestMethod]
+    public async Task InvalidAnimationKindIsRejected()
+    {
+        var map = await LoadMapControlAsync(InitialCenter, 5);
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
+            map.TrySetViewAsync(
+                new Geopoint(InitialCenter),
+                5,
+                0,
+                0,
+                (MapAnimationKind)100));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
+            map.TrySetViewBoundsAsync(
+                CreateBounds(48, -123, 47, -121),
+                null,
+                (MapAnimationKind)100));
+    }
 
-                Task<bool> replacement = map.TrySetViewAsync(
-                    finalCenter,
-                    6,
-                    270,
-                    20,
-                    MapAnimationKind.None);
+    [UITestMethod]
+    public async Task BoundsViewNoneFitsCornersInsideAsymmetricMargin()
+    {
+        var map = await LoadMapControlAsync(InitialCenter, 3);
+        GeoboundingBox bounds = CreateBounds(48, -123, 47, -121);
+        var margin = new Thickness(55, 35, 85, 45);
 
-                Assert.IsFalse(await interrupted);
-                Assert.IsTrue(await replacement);
-                AssertDisplayedView(map, finalCenter.Position, 6, 270, 20);
-            });
+        bool succeeded = await map.TrySetViewBoundsAsync(
+            bounds,
+            margin,
+            MapAnimationKind.None);
 
-    [TestMethod]
-    public Task DirectCameraPropertyChangeInterruptsPendingView() =>
-        MapControlTestHost.LoadMapControlAsync(
-            InitialCenter,
-            3,
-            async map =>
-            {
-                Task<bool> interrupted = map.TrySetViewAsync(
-                    new Geopoint(new BasicGeoposition
-                    {
-                        Latitude = 40,
-                        Longitude = 80,
-                    }),
-                    10,
-                    180,
-                    30,
-                    MapAnimationKind.Default);
+        Assert.IsTrue(succeeded);
+        AssertDisplayedBounds(map, bounds, margin);
+    }
 
-                map.ZoomLevel = 4;
+    [UITestMethod]
+    public async Task BoundsViewAnimatedChangeCompletes()
+    {
+        var map = await LoadMapControlAsync(InitialCenter, 3);
+        GeoboundingBox bounds = CreateBounds(35, 138, 34, 140);
+        var margin = new Thickness(24);
 
-                Assert.IsFalse(await interrupted);
-                await MapControlTestUtilities.WaitForDisplayedZoomAsync(map, 4);
-            });
+        bool succeeded = await map.TrySetViewBoundsAsync(
+            bounds,
+            margin,
+            MapAnimationKind.Linear);
 
-    [TestMethod]
-    public Task CenterAndNullableOverloadsPreserveUnspecifiedValues() =>
-        MapControlTestHost.LoadMapControlAsync(
-            InitialCenter,
-            5,
-            async map =>
-            {
-                Geopoint firstCenter = new(new BasicGeoposition
-                {
-                    Latitude = 12,
-                    Longitude = 22,
-                });
-                Assert.IsTrue(await map.TrySetViewAsync(firstCenter));
-                AssertDisplayedView(map, firstCenter.Position, 5, 0, 0);
+        Assert.IsTrue(succeeded);
+        AssertDisplayedBounds(map, bounds, margin);
+    }
 
-                Geopoint secondCenter = new(new BasicGeoposition
-                {
-                    Latitude = 13,
-                    Longitude = 23,
-                });
-                Assert.IsTrue(await map.TrySetViewAsync(secondCenter, 6));
-                AssertDisplayedView(map, secondCenter.Position, 6, 0, 0);
+    [UITestMethod]
+    public async Task BoundsViewReturnsFalseWhenMarginsConsumeViewport()
+    {
+        var map = await LoadMapControlAsync(InitialCenter, 3);
+        GeoboundingBox bounds = CreateBounds(48, -123, 47, -121);
 
-                Geopoint thirdCenter = new(new BasicGeoposition
-                {
-                    Latitude = 14,
-                    Longitude = 24,
-                });
-                Assert.IsTrue(await map.TrySetViewAsync(
-                    thirdCenter,
-                    7,
-                    45,
-                    20));
-                AssertDisplayedView(map, thirdCenter.Position, 7, 45, 20);
-            });
+        bool succeeded = await map.TrySetViewBoundsAsync(
+            bounds,
+            new Thickness(10000),
+            MapAnimationKind.None);
 
-    [TestMethod]
-    public Task InvalidAnimationKindIsRejected() =>
-        MapControlTestHost.LoadMapControlAsync(
-            InitialCenter,
-            5,
-            map =>
-            {
-                Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
-                    map.TrySetViewAsync(
-                        new Geopoint(InitialCenter),
-                        5,
-                        0,
-                        0,
-                        (MapAnimationKind)100));
-                Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
-                    map.TrySetViewBoundsAsync(
-                        CreateBounds(48, -123, 47, -121),
-                        null,
-                        (MapAnimationKind)100));
-                return Task.CompletedTask;
-            });
-
-    [TestMethod]
-    public Task BoundsViewNoneFitsCornersInsideAsymmetricMargin() =>
-        MapControlTestHost.LoadMapControlAsync(
-            InitialCenter,
-            3,
-            async map =>
-            {
-                GeoboundingBox bounds = CreateBounds(48, -123, 47, -121);
-                var margin = new Thickness(55, 35, 85, 45);
-
-                bool succeeded = await map.TrySetViewBoundsAsync(
-                    bounds,
-                    margin,
-                    MapAnimationKind.None);
-
-                Assert.IsTrue(succeeded);
-                AssertDisplayedBounds(map, bounds, margin);
-            });
-
-    [TestMethod]
-    public Task BoundsViewAnimatedChangeCompletes() =>
-        MapControlTestHost.LoadMapControlAsync(
-            InitialCenter,
-            3,
-            async map =>
-            {
-                GeoboundingBox bounds = CreateBounds(35, 138, 34, 140);
-                var margin = new Thickness(24);
-
-                bool succeeded = await map.TrySetViewBoundsAsync(
-                    bounds,
-                    margin,
-                    MapAnimationKind.Linear);
-
-                Assert.IsTrue(succeeded);
-                AssertDisplayedBounds(map, bounds, margin);
-            });
-
-    [TestMethod]
-    public Task BoundsViewReturnsFalseWhenMarginsConsumeViewport() =>
-        MapControlTestHost.LoadMapControlAsync(
-            InitialCenter,
-            3,
-            async map =>
-            {
-                GeoboundingBox bounds = CreateBounds(48, -123, 47, -121);
-
-                bool succeeded = await map.TrySetViewBoundsAsync(
-                    bounds,
-                    new Thickness(10000),
-                    MapAnimationKind.None);
-
-                Assert.IsFalse(succeeded);
-                AssertDisplayedView(map, InitialCenter, 3, 0, 0);
-            });
+        Assert.IsFalse(succeeded);
+        AssertDisplayedView(map, InitialCenter, 3, 0, 0);
+    }
 
     private static void AssertDisplayedView(
         MapControl map,

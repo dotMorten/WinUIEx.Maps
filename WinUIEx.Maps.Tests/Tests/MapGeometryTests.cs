@@ -548,7 +548,7 @@ public sealed class MapGeometryTests
         BasicGeoposition[] positions = new BasicGeoposition[
             MapGeometryData.MaximumPointCount + 1];
         Assert.Throws<ArgumentException>(() =>
-            polyline.Path = new Geopath(positions));
+            polyline.Path = new Geopath(positions.ToList()));
     }
 
     private static MapGeometrySnapshot CreateSnapshot(
@@ -590,7 +590,7 @@ public sealed class MapGeometryTests
         {
             Longitude = point.Longitude,
             Latitude = point.Latitude,
-        }));
+        }).ToList());
 
     private static bool TrianglesContain(
         IReadOnlyList<MapScreenPoint> triangles,

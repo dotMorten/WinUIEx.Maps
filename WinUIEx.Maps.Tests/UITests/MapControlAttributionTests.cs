@@ -10,84 +10,82 @@ using WinUIEx.Maps.Tests.UITestHelpers;
 namespace WinUIEx.Maps.Tests.UITests;
 
 [TestClass]
-public sealed class MapControlAttributionTests
+[DoNotParallelize]
+public sealed class MapControlAttributionTests : MapControlTestHost
 {
-    [TestMethod]
-    public Task AttributionAggregatesVisibleLayersAndCollapsesWhenEmpty()
+    [UITestMethod]
+    public async Task AttributionAggregatesVisibleLayersAndCollapsesWhenEmpty()
     {
-        return MapControlTestHost.LoadMapControlAsync(map =>
+        var map = await LoadMapControlAsync();
+        map.MapStyle = MapStyle.Blank;
+        MapElementsLayer textLayer = new()
         {
-            map.MapStyle = MapStyle.Blank;
-            MapElementsLayer textLayer = new()
-            {
-                Attribution = "Plain attribution",
-            };
-            MapElementsLayer linkLayer = new()
-            {
-                Attribution = "Linked attribution",
-                AttributionLink = new Uri("https://example.com/attribution"),
-            };
-            map.Layers.Add(textLayer);
-            map.Layers.Add(linkLayer);
+            Attribution = "Plain attribution",
+        };
+        MapElementsLayer linkLayer = new()
+        {
+            Attribution = "Linked attribution",
+            AttributionLink = new Uri("https://example.com/attribution"),
+        };
+        map.Layers.Add(textLayer);
+        map.Layers.Add(linkLayer);
 
-            Border container = FindDescendant<Border>(
-                map,
-                "PART_AttributionContainer");
-            TextBlock text = FindDescendant<TextBlock>(
-                map,
-                "PART_Attribution");
-            TextBlock mapState = FindDescendant<TextBlock>(
-                map,
-                "PART_MapState");
+        Border container = FindDescendant<Border>(
+            map,
+            "PART_AttributionContainer");
+        TextBlock text = FindDescendant<TextBlock>(
+            map,
+            "PART_Attribution");
+        TextBlock mapState = FindDescendant<TextBlock>(
+            map,
+            "PART_MapState");
 
-            Assert.AreEqual(Visibility.Visible, container.Visibility);
-            Assert.HasCount(3, text.Inlines);
-            Assert.IsInstanceOfType<Run>(text.Inlines[0]);
-            Assert.IsInstanceOfType<Run>(text.Inlines[1]);
-            Assert.IsInstanceOfType<Hyperlink>(text.Inlines[2]);
-            Hyperlink hyperlink = (Hyperlink)text.Inlines[2];
-            Assert.AreEqual(
-                "https://example.com/attribution",
-                hyperlink.NavigateUri.AbsoluteUri.TrimEnd('/'));
-            Assert.AreEqual(
-                "Linked attribution",
-                AutomationProperties.GetName(hyperlink));
-            Assert.AreEqual(
-                AccessibilityView.Content,
-                AutomationProperties.GetAccessibilityView(text));
-            Assert.AreEqual(
-                AutomationLiveSetting.Polite,
-                AutomationProperties.GetLiveSetting(text));
-            Assert.AreEqual(
-                "Map attribution: Plain attribution, Linked attribution",
-                AutomationProperties.GetName(text));
+        Assert.AreEqual(Visibility.Visible, container.Visibility);
+        Assert.HasCount(3, text.Inlines);
+        Assert.IsInstanceOfType<Run>(text.Inlines[0]);
+        Assert.IsInstanceOfType<Run>(text.Inlines[1]);
+        Assert.IsInstanceOfType<Hyperlink>(text.Inlines[2]);
+        Hyperlink hyperlink = (Hyperlink)text.Inlines[2];
+        Assert.AreEqual(
+            "https://example.com/attribution",
+            hyperlink.NavigateUri.AbsoluteUri.TrimEnd('/'));
+        Assert.AreEqual(
+            "Linked attribution",
+            AutomationProperties.GetName(hyperlink));
+        Assert.AreEqual(
+            AccessibilityView.Content,
+            AutomationProperties.GetAccessibilityView(text));
+        Assert.AreEqual(
+            AutomationLiveSetting.Polite,
+            AutomationProperties.GetLiveSetting(text));
+        Assert.AreEqual(
+            "Map attribution: Plain attribution, Linked attribution",
+            AutomationProperties.GetName(text));
 
-            AutomationPeer peer =
-                FrameworkElementAutomationPeer.FromElement(text) ??
-                FrameworkElementAutomationPeer.CreatePeerForElement(text)!;
-            Assert.IsNotNull(peer);
-            Assert.AreEqual(
-                "Map attribution: Plain attribution, Linked attribution",
-                peer.GetName());
-            Assert.AreEqual(
-                AutomationLiveSetting.Polite,
-                AutomationProperties.GetLiveSetting(mapState));
-            Assert.AreEqual(
-                AccessibilityView.Content,
-                AutomationProperties.GetAccessibilityView(mapState));
-            Assert.AreNotSame(text, mapState);
+        AutomationPeer peer =
+            FrameworkElementAutomationPeer.FromElement(text) ??
+            FrameworkElementAutomationPeer.CreatePeerForElement(text)!;
+        Assert.IsNotNull(peer);
+        Assert.AreEqual(
+            "Map attribution: Plain attribution, Linked attribution",
+            peer.GetName());
+        Assert.AreEqual(
+            AutomationLiveSetting.Polite,
+            AutomationProperties.GetLiveSetting(mapState));
+        Assert.AreEqual(
+            AccessibilityView.Content,
+            AutomationProperties.GetAccessibilityView(mapState));
+        Assert.AreNotSame(text, mapState);
 
-            linkLayer.AttributionLink = null;
+        linkLayer.AttributionLink = null;
 
-            Assert.IsInstanceOfType<Run>(text.Inlines[2]);
+        Assert.IsInstanceOfType<Run>(text.Inlines[2]);
 
-            textLayer.Attribution = string.Empty;
-            linkLayer.IsVisible = false;
+        textLayer.Attribution = string.Empty;
+        linkLayer.IsVisible = false;
 
-            Assert.AreEqual(Visibility.Collapsed, container.Visibility);
-            Assert.IsEmpty(text.Inlines);
-            return Task.CompletedTask;
-        });
+        Assert.AreEqual(Visibility.Collapsed, container.Visibility);
+        Assert.IsEmpty(text.Inlines);
     }
 
     private static T FindDescendant<T>(

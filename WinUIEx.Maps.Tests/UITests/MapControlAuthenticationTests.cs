@@ -13,7 +13,7 @@ namespace WinUIEx.Maps.Tests.UITests;
 
 [TestClass]
 [DoNotParallelize]
-public sealed class MapControlAuthenticationTests
+public sealed class MapControlAuthenticationTests : MapControlTestHost
 {
     private const string TokenSecretName = "AzureMaps:MapServiceToken";
     private const string TokenSetupCommand =
@@ -29,7 +29,7 @@ public sealed class MapControlAuthenticationTests
         Longitude = 151.2093,
     };
 
-    [TestMethod]
+    [UITestMethod]
     [DataRow((int)MapStyle.RoadRaster)]
     [DataRow((int)MapStyle.GrayscaleDarkRaster)]
     [DataRow((int)MapStyle.Satellite)]
@@ -51,127 +51,110 @@ public sealed class MapControlAuthenticationTests
             "RasterCoverageMilestone",
             "VectorTileCommitSummary");
 
-        await MapControlTestHost.LoadMapControlAsync(
-            AzureTestCenter,
-            6,
-            async map =>
-            {
-                map.MapServiceToken = token;
-                map.MapStyle = style;
+        var map = await LoadMapControlAsync(AzureTestCenter, 6);
+        map.MapServiceToken = token;
+        map.MapStyle = style;
 
-                using CancellationTokenSource timeout =
-                    new(TimeSpan.FromSeconds(30));
-                MapRenderFrame frame =
-                    await map.CaptureRenderedFrameAsync(timeout.Token);
-                Assert.IsGreaterThan(0, frame.Width);
-                Assert.IsGreaterThan(0, frame.Height);
-                if (style != MapStyle.BlankAccessible)
-                {
-                    Assert.IsTrue(
-                        ContainsRenderedMapPixel(frame),
-                        $"Azure style {style} left the map surface blank.");
-                }
-                await WaitForAsync(
-                    () => HasRenderedAzureData(listener, style),
-                    $"Azure style {style} did not render map data.");
-
-                InfoBar infoBar = FindDescendant<InfoBar>(
-                    map,
-                    "PART_AzureAuthenticationInfoBar");
-                Assert.IsFalse(infoBar.IsOpen);
-            });
-    }
-
-    [TestMethod]
-    public Task SwitchingToBlankBeforeValidationDoesNotShowTokenWarning()
-    {
-        return MapControlTestHost.LoadMapControlAsync(async map =>
+        using CancellationTokenSource timeout =
+            new(TimeSpan.FromSeconds(30));
+        MapRenderFrame frame =
+            await map.CaptureRenderedFrameAsync(timeout.Token);
+        Assert.IsGreaterThan(0, frame.Width);
+        Assert.IsGreaterThan(0, frame.Height);
+        if (style != MapStyle.BlankAccessible)
         {
-            map.MapStyle = MapStyle.Blank;
+            Assert.IsTrue(
+                ContainsRenderedMapPixel(frame),
+                $"Azure style {style} left the map surface blank.");
+        }
+        await WaitForAsync(
+            () => HasRenderedAzureData(listener, style),
+            $"Azure style {style} did not render map data.");
 
-            await Task.Delay(750);
-
-            InfoBar infoBar = FindDescendant<InfoBar>(
-                map,
-                "PART_AzureAuthenticationInfoBar");
-            Assert.IsFalse(infoBar.IsOpen);
-        });
+        InfoBar infoBar = FindDescendant<InfoBar>(
+            map,
+            "PART_AzureAuthenticationInfoBar");
+        Assert.IsFalse(infoBar.IsOpen);
     }
 
-    [TestMethod]
-    public Task MapLanguageControlsAzureRequestLanguage()
+    [UITestMethod]
+    public async Task SwitchingToBlankBeforeValidationDoesNotShowTokenWarning()
     {
-        return MapControlTestHost.LoadMapControlAsync(map =>
-        {
-            map.MapStyle = MapStyle.Blank;
-            map.ClearValue(FrameworkElement.LanguageProperty);
+        var map = await LoadMapControlAsync();
+        map.MapStyle = MapStyle.Blank;
 
-            Assert.AreEqual(
-                AzureTileAcquisitionSession.GetRequestLanguage(map.Language),
-                map.GetAzureRequestLanguage());
+        await Task.Delay(750);
 
-            map.Language = "eo";
-
-            Assert.AreEqual("eo", map.GetAzureRequestLanguage());
-
-            map.ClearValue(FrameworkElement.LanguageProperty);
-
-            Assert.AreEqual(
-                AzureTileAcquisitionSession.GetRequestLanguage(map.Language),
-                map.GetAzureRequestLanguage());
-            return Task.CompletedTask;
-        });
+        InfoBar infoBar = FindDescendant<InfoBar>(
+            map,
+            "PART_AzureAuthenticationInfoBar");
+        Assert.IsFalse(infoBar.IsOpen);
     }
 
-    [TestMethod]
-    public Task MissingTokenShowsWarningForAzureBasemap()
+    [UITestMethod]
+    public async Task MapLanguageControlsAzureRequestLanguage()
     {
-        return MapControlTestHost.LoadMapControlAsync(async map =>
-        {
-            await Task.Delay(750);
+        var map = await LoadMapControlAsync();
+        map.MapStyle = MapStyle.Blank;
+        map.ClearValue(FrameworkElement.LanguageProperty);
 
-            InfoBar infoBar = FindDescendant<InfoBar>(
-                map,
-                "PART_AzureAuthenticationInfoBar");
-            Assert.IsTrue(infoBar.IsOpen);
-            Assert.AreEqual(
-                "Azure Maps token required",
-                infoBar.Title);
-            AssertAccessibleAuthenticationMessage(
-                infoBar,
-                InfoBarSeverity.Warning,
-                "Azure Maps token required",
-                "Set MapServiceToken to display the selected Azure basemap.");
-        });
+        Assert.AreEqual(
+            AzureTileAcquisitionSession.GetRequestLanguage(map.Language),
+            map.GetAzureRequestLanguage());
+
+        map.Language = "eo";
+
+        Assert.AreEqual("eo", map.GetAzureRequestLanguage());
+
+        map.ClearValue(FrameworkElement.LanguageProperty);
+
+        Assert.AreEqual(
+            AzureTileAcquisitionSession.GetRequestLanguage(map.Language),
+            map.GetAzureRequestLanguage());
     }
 
-    [TestMethod]
-    public Task InvalidTokenShowsAccessibleAuthenticationError()
+    [UITestMethod]
+    public async Task MissingTokenShowsWarningForAzureBasemap()
     {
-        return MapControlTestHost.LoadMapControlAsync(
-            InvalidTokenTestCenter,
-            12,
-            async map =>
-            {
-                map.MapServiceToken = "invalid-test-token";
-                map.MapStyle = MapStyle.RoadRaster;
+        var map = await LoadMapControlAsync();
+        await Task.Delay(750);
 
-                InfoBar infoBar = FindDescendant<InfoBar>(
-                    map,
-                    "PART_AzureAuthenticationInfoBar");
-                await WaitForAsync(
-                    () => infoBar.IsOpen &&
-                        string.Equals(
-                            infoBar.Title,
-                            "Azure Maps authentication failed",
-                            StringComparison.Ordinal),
-                    "Azure Maps did not report the invalid token.");
-                AssertAccessibleAuthenticationMessage(
-                    infoBar,
-                    InfoBarSeverity.Error,
+        InfoBar infoBar = FindDescendant<InfoBar>(
+            map,
+            "PART_AzureAuthenticationInfoBar");
+        Assert.IsTrue(infoBar.IsOpen);
+        Assert.AreEqual(
+            "Azure Maps token required",
+            infoBar.Title);
+        AssertAccessibleAuthenticationMessage(
+            infoBar,
+            InfoBarSeverity.Warning,
+            "Azure Maps token required",
+            "Set MapServiceToken to display the selected Azure basemap.");
+    }
+
+    [UITestMethod]
+    public async Task InvalidTokenShowsAccessibleAuthenticationError()
+    {
+        var map = await LoadMapControlAsync(InvalidTokenTestCenter, 12);
+        map.MapServiceToken = "invalid-test-token";
+        map.MapStyle = MapStyle.RoadRaster;
+
+        InfoBar infoBar = FindDescendant<InfoBar>(
+            map,
+            "PART_AzureAuthenticationInfoBar");
+        await WaitForAsync(
+            () => infoBar.IsOpen &&
+                string.Equals(
+                    infoBar.Title,
                     "Azure Maps authentication failed",
-                    "Azure Maps rejected MapServiceToken. Verify the token and try again.");
-            });
+                    StringComparison.Ordinal),
+            "Azure Maps did not report the invalid token.");
+        AssertAccessibleAuthenticationMessage(
+            infoBar,
+            InfoBarSeverity.Error,
+            "Azure Maps authentication failed",
+            "Azure Maps rejected MapServiceToken. Verify the token and try again.");
     }
 
     private static string GetAzureMapsTokenOrMarkInconclusive()

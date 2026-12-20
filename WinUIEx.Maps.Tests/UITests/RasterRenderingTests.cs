@@ -8,457 +8,454 @@ namespace WinUIEx.Maps.Tests.UITests;
 
 [TestClass]
 [DoNotParallelize]
-public sealed class RasterRenderingTests
+public sealed class RasterRenderingTests : MapControlTestHost
 {
-    [TestMethod]
-    public Task AdjacentTilesRenderInTheirExpectedViewportQuadrants() =>
-        MapControlTestHost.LoadMapControlAsync(async map =>
+    [UITestMethod]
+    public async Task AdjacentTilesRenderInTheirExpectedViewportQuadrants()
+    {
+        var map = await LoadMapControlAsync();
+        const int zoom = 3;
+        Dictionary<TileId, TestRasterTile> tiles = new()
         {
-            const int zoom = 3;
-            Dictionary<TileId, TestRasterTile> tiles = new()
-            {
-                [new(zoom, 3, 3)] = TestRasterTileSource.Solid(256, 255, 0, 0),
-                [new(zoom, 4, 3)] = TestRasterTileSource.Solid(256, 0, 255, 0),
-                [new(zoom, 3, 4)] = TestRasterTileSource.Solid(256, 0, 0, 255),
-                [new(zoom, 4, 4)] = TestRasterTileSource.Solid(256, 255, 255, 0),
-            };
-            TestRasterTileSource source = new(zoom, tiles);
+            [new(zoom, 3, 3)] = TestRasterTileSource.Solid(256, 255, 0, 0),
+            [new(zoom, 4, 3)] = TestRasterTileSource.Solid(256, 0, 255, 0),
+            [new(zoom, 3, 4)] = TestRasterTileSource.Solid(256, 0, 0, 255),
+            [new(zoom, 4, 4)] = TestRasterTileSource.Solid(256, 255, 255, 0),
+        };
+        TestRasterTileSource source = new(zoom, tiles);
 
-            MapRenderFrame frame = await RenderAsync(
-                map,
-                source,
-                new BasicGeoposition { Latitude = 0, Longitude = 0 });
+        MapRenderFrame frame = await RenderAsync(
+            map,
+            source,
+            new BasicGeoposition { Latitude = 0, Longitude = 0 });
 
-            AssertQuadrant(frame, 255, 0, 0, left: 0, top: 0);
-            AssertQuadrant(frame, 0, 255, 0, left: frame.Width / 2, top: 0);
-            AssertQuadrant(frame, 0, 0, 255, left: 0, top: frame.Height / 2);
-            AssertQuadrant(
-                frame,
-                255,
-                255,
-                0,
-                left: frame.Width / 2,
-                top: frame.Height / 2);
-            Assert.IsTrue(tiles.Keys.All(id => source.GetRequestCount(id) == 1));
-        });
+        AssertQuadrant(frame, 255, 0, 0, left: 0, top: 0);
+        AssertQuadrant(frame, 0, 255, 0, left: frame.Width / 2, top: 0);
+        AssertQuadrant(frame, 0, 0, 255, left: 0, top: frame.Height / 2);
+        AssertQuadrant(
+            frame,
+            255,
+            255,
+            0,
+            left: frame.Width / 2,
+            top: frame.Height / 2);
+        Assert.IsTrue(tiles.Keys.All(id => source.GetRequestCount(id) == 1));
+    }
 
-    [TestMethod]
+    [UITestMethod]
     [DataRow((int)RasterSourceKind.Custom)]
     [DataRow((int)RasterSourceKind.Azure)]
-    public Task MalformedTileIsRejectedWhileValidNeighborStillRenders(
-        int sourceKind) =>
-        MapControlTestHost.LoadMapControlAsync(async map =>
-        {
-            const int zoom = 3;
-            TileId invalidId = new(zoom, 3, 3);
-            TileId validId = new(zoom, 4, 3);
-            TestRasterTileSource source = new(
-                zoom,
-                new Dictionary<TileId, TestRasterTile>
-                {
-                    [invalidId] = new TestRasterTile([255, 0, 255, 255], 256, 256),
-                    [validId] = TestRasterTileSource.Solid(256, 0, 255, 0),
-                },
-                (RasterSourceKind)sourceKind);
-
-            MapRenderFrame frame = await RenderAsync(
-                map,
-                source,
-                new BasicGeoposition { Latitude = 0, Longitude = 0 });
-
-            Assert.AreEqual(
-                0,
-                FindColor(frame, 255, 0, 255, minimumPixelCount: 10).Length);
-            ConnectedComponent valid = Assert.ContainsSingle(
-                FindColor(frame, 0, 255, 0, minimumPixelCount: 10_000));
-            Assert.AreEqual(frame.Width / 2, valid.Bounds.Left, 2);
-            Assert.AreEqual(0, valid.Bounds.Top, 2);
-            Assert.AreEqual(256 * map.XamlRoot.RasterizationScale, valid.Bounds.Width, 2);
-            Assert.AreEqual(frame.Height / 2, valid.Bounds.Height, 2);
-            Assert.IsTrue(source.GetRequestCount(invalidId) >= 1);
-            Assert.AreEqual(1, source.GetRequestCount(validId));
-        });
-
-    [TestMethod]
-    public Task RotatedRasterTilePreservesTextureOrientation() =>
-        MapControlTestHost.LoadMapControlAsync(async map =>
-        {
-            const int zoom = 5;
-            TileId tileId = new(zoom, 16, 16);
-            TestRasterTileSource source = new(
-                zoom,
-                new Dictionary<TileId, TestRasterTile>
-                {
-                    [tileId] = TestRasterTileSource.VerticalSplit(
-                        256,
-                        (224, 32, 32),
-                        (32, 32, 224)),
-                });
-            map.MapStyle = MapStyle.Blank;
-            Assert.IsTrue(await map.TrySetViewAsync(
-                new Geopoint(source.GetTileCenter(tileId)),
-                zoom,
-                90,
-                null,
-                MapAnimationKind.None));
-            map.Layers.Add(new TestRasterTileLayer(source));
-
-            MapRenderFrame frame = await CaptureAsync(map);
-
-            ConnectedComponent red = Assert.ContainsSingle(
-                FindColor(frame, 224, 32, 32, minimumPixelCount: 20_000));
-            ConnectedComponent blue = Assert.ContainsSingle(
-                FindColor(frame, 32, 32, 224, minimumPixelCount: 20_000));
-            Assert.AreEqual(frame.Width / 2d, red.Bounds.CenterX, 2);
-            Assert.AreEqual(frame.Width / 2d, blue.Bounds.CenterX, 2);
-            double scale = map.XamlRoot.RasterizationScale;
-            Assert.AreEqual(256 * scale, red.Bounds.Width, 3);
-            Assert.AreEqual(256 * scale, blue.Bounds.Width, 3);
-            Assert.AreEqual(128 * scale, red.Bounds.Height, 3);
-            Assert.AreEqual(128 * scale, blue.Bounds.Height, 3);
-            Assert.AreNotEqual(red.Bounds.CenterY, blue.Bounds.CenterY);
-        });
-
-    [TestMethod]
-    public Task NewLayerGenerationReplacesAnInFlightLargeTile() =>
-        MapControlTestHost.LoadMapControlAsync(async map =>
-        {
-            const int sourceZoom = 6;
-            const int displayZoom = 5;
-            Dictionary<TileId, TestRasterTile> firstTiles = [];
-            Dictionary<TileId, TestRasterTile> replacementTiles = [];
-            for (int y = 30; y <= 33; y++)
+    public async Task MalformedTileIsRejectedWhileValidNeighborStillRenders(
+        int sourceKind)
+    {
+        var map = await LoadMapControlAsync();
+        const int zoom = 3;
+        TileId invalidId = new(zoom, 3, 3);
+        TileId validId = new(zoom, 4, 3);
+        TestRasterTileSource source = new(
+            zoom,
+            new Dictionary<TileId, TestRasterTile>
             {
-                for (int x = 30; x <= 33; x++)
-                {
-                    TileId id = new(sourceZoom, x, y);
-                    firstTiles.Add(
-                        id,
-                        TestRasterTileSource.Solid(1024, 255, 128, 0));
-                    replacementTiles.Add(
-                        id,
-                        TestRasterTileSource.Solid(1024, 128, 0, 255));
-                }
-            }
-            TestRasterTileSource firstSource = new(
-                sourceZoom,
-                firstTiles);
-            TestRasterTileSource replacementSource = new(
-                sourceZoom,
-                replacementTiles);
-            TestRasterTileLayer layer = await ConfigureMapAsync(
-                map,
-                firstSource,
-                new BasicGeoposition { Latitude = 0, Longitude = 0 },
-                displayZoom);
+                [invalidId] = new TestRasterTile([255, 0, 255, 255], 256, 256),
+                [validId] = TestRasterTileSource.Solid(256, 0, 255, 0),
+            },
+            (RasterSourceKind)sourceKind);
 
-            await WaitForAsync(() => firstSource.TotalRequestCount >= 8);
-            layer.ReplaceSource(replacementSource);
+        MapRenderFrame frame = await RenderAsync(
+            map,
+            source,
+            new BasicGeoposition { Latitude = 0, Longitude = 0 });
 
-            using CancellationTokenSource timeout =
-                new(TimeSpan.FromSeconds(10));
-            MapRenderFrame frame =
-                await map.CaptureRenderedFrameAsync(timeout.Token);
+        Assert.AreEqual(
+            0,
+            FindColor(frame, 255, 0, 255, minimumPixelCount: 10).Length);
+        ConnectedComponent valid = Assert.ContainsSingle(
+            FindColor(frame, 0, 255, 0, minimumPixelCount: 10_000));
+        Assert.AreEqual(frame.Width / 2, valid.Bounds.Left, 2);
+        Assert.AreEqual(0, valid.Bounds.Top, 2);
+        Assert.AreEqual(256 * map.XamlRoot.RasterizationScale, valid.Bounds.Width, 2);
+        Assert.AreEqual(frame.Height / 2, valid.Bounds.Height, 2);
+        Assert.IsTrue(source.GetRequestCount(invalidId) >= 1);
+        Assert.AreEqual(1, source.GetRequestCount(validId));
+    }
 
-            ConnectedComponent tile = Assert.ContainsSingle(
-                FindColor(frame, 128, 0, 255, minimumPixelCount: 100_000));
-            Assert.AreEqual(frame.Width / 2d, tile.Bounds.CenterX, 2);
-            Assert.AreEqual(frame.Height / 2d, tile.Bounds.CenterY, 2);
-            Assert.IsTrue(firstSource.TotalRequestCount >= 8);
-            Assert.IsTrue(replacementSource.TotalRequestCount >= 8);
-            Assert.AreEqual(
-                0,
-                FindColor(frame, 255, 128, 0, minimumPixelCount: 10).Length);
-        });
-
-    [TestMethod]
-    public Task CachePressureEvictsLeastRecentlyUsedOffscreenTile() =>
-        MapControlTestHost.LoadMapControlAsync(async map =>
-        {
-            const int zoom = 5;
-            TileId firstId = new(zoom, 4, 16);
-            TileId secondId = new(zoom, 12, 16);
-            TileId thirdId = new(zoom, 20, 16);
-            TestRasterTileSource source = new(
-                zoom,
-                new Dictionary<TileId, TestRasterTile>
-                {
-                    [firstId] = TestRasterTileSource.Solid(2048, 192, 32, 32),
-                    [secondId] = TestRasterTileSource.Solid(2048, 32, 192, 32),
-                    [thirdId] = TestRasterTileSource.Solid(2048, 32, 32, 192),
-                });
-            _ = await ConfigureMapAsync(
-                map,
-                source,
-                source.GetTileCenter(firstId));
-
-            MapRenderFrame first = await CaptureAsync(map);
-            AssertViewportTile(first, 192, 32, 32);
-
-            Assert.IsTrue(await map.TrySetViewAsync(
-                new Geopoint(source.GetTileCenter(secondId)),
-                null,
-                null,
-                null,
-                MapAnimationKind.None));
-            MapRenderFrame second = await CaptureUntilColorAsync(
-                map,
-                32,
-                192,
-                32);
-            AssertViewportTile(second, 32, 192, 32);
-
-            Assert.IsTrue(await map.TrySetViewAsync(
-                new Geopoint(source.GetTileCenter(thirdId)),
-                null,
-                null,
-                null,
-                MapAnimationKind.None));
-            MapRenderFrame third = await CaptureUntilColorAsync(
-                map,
-                32,
-                32,
-                192);
-            AssertViewportTile(third, 32, 32, 192);
-
-            Assert.IsTrue(await map.TrySetViewAsync(
-                new Geopoint(source.GetTileCenter(firstId)),
-                null,
-                null,
-                null,
-                MapAnimationKind.None));
-            await WaitForAsync(() => source.GetRequestCount(firstId) >= 2);
-            MapRenderFrame reloaded = await CaptureUntilColorAsync(
-                map,
-                192,
-                32,
-                32);
-            AssertViewportTile(reloaded, 192, 32, 32);
-            Assert.AreEqual(2, source.GetRequestCount(firstId));
-            Assert.AreEqual(1, source.GetRequestCount(secondId));
-            Assert.AreEqual(1, source.GetRequestCount(thirdId));
-        });
-
-    [TestMethod]
-    public Task HybridTileCommitsRasterBackgroundWithEmptyVectorPayload() =>
-        MapControlTestHost.LoadMapControlAsync(async map =>
-        {
-            const int zoom = 5;
-            TileId tileId = new(zoom, 16, 16);
-            TestRasterTileSource source = new(
-                zoom,
-                new Dictionary<TileId, TestRasterTile>
-                {
-                    [tileId] = TestRasterTileSource.Solid(256, 0, 192, 192),
-                });
-            map.MapStyle = MapStyle.Blank;
-            Assert.IsTrue(await map.TrySetViewAsync(
-                new Geopoint(source.GetTileCenter(tileId)),
-                zoom,
-                null,
-                null,
-                MapAnimationKind.None));
-            map.Layers.Add(new TestHybridRasterTileLayer(source));
-
-            MapRenderFrame frame = await CaptureAsync(map);
-
-            ConnectedComponent background = Assert.ContainsSingle(
-                FindColor(frame, 0, 192, 192, minimumPixelCount: 40_000));
-            Assert.AreEqual(frame.Width / 2d, background.Bounds.CenterX, 2);
-            Assert.AreEqual(frame.Height / 2d, background.Bounds.CenterY, 2);
-            double scale = map.XamlRoot.RasterizationScale;
-            Assert.AreEqual(256 * scale, background.Bounds.Width, 2);
-            Assert.AreEqual(256 * scale, background.Bounds.Height, 2);
-            Assert.AreEqual(1, source.GetRequestCount(tileId));
-        });
-
-    [TestMethod]
-    public Task RasterCoverageReportsFirstFullAndOpaqueMilestones() =>
-        MapControlTestHost.LoadMapControlAsync(async map =>
-        {
-            using RenderingEventListener listener =
-                new("RasterCoverageMilestone");
-            const int zoom = 5;
-            TileId tileId = new(zoom, 16, 16);
-            TestRasterTileSource source = new(
-                zoom,
-                new Dictionary<TileId, TestRasterTile>
-                {
-                    [tileId] = TestRasterTileSource.Solid(256, 160, 64, 192),
-                });
-
-            MapRenderFrame frame = await RenderAsync(
-                map,
-                source,
-                source.GetTileCenter(tileId));
-
-            AssertViewportTile(frame, 160, 64, 192);
-            string[] milestones =
-            [
-                .. listener.Events("RasterCoverageMilestone")
-                    .Select(captured => (string)captured.Payload[3]!),
-            ];
-            Assert.Contains("FirstTile", milestones);
-            Assert.Contains("FullCoverage", milestones);
-            Assert.Contains("OpaqueCoverage", milestones);
-        });
-
-    [TestMethod]
-    public Task HybridVectorCacheEvictsLeastRecentlyUsedOffscreenTile() =>
-        MapControlTestHost.LoadMapControlAsync(async map =>
-        {
-            const int zoom = 5;
-            const int vectorBytesPerTile = 18 * 1024 * 1024;
-            TileId firstId = new(zoom, 4, 16);
-            TileId secondId = new(zoom, 12, 16);
-            TileId thirdId = new(zoom, 20, 16);
-            TestRasterTileSource source = new(
-                zoom,
-                new Dictionary<TileId, TestRasterTile>
-                {
-                    [firstId] = TestRasterTileSource.Solid(256, 176, 48, 48),
-                    [secondId] = TestRasterTileSource.Solid(256, 48, 176, 48),
-                    [thirdId] = TestRasterTileSource.Solid(256, 48, 48, 176),
-                },
-                hybridVectorByteSize: vectorBytesPerTile);
-            map.MapStyle = MapStyle.Blank;
-            Assert.IsTrue(await map.TrySetViewAsync(
-                new Geopoint(source.GetTileCenter(firstId)),
-                zoom,
-                null,
-                null,
-                MapAnimationKind.None));
-            map.Layers.Add(new TestHybridRasterTileLayer(source));
-
-            AssertViewportTile(await CaptureAsync(map), 176, 48, 48);
-
-            Assert.IsTrue(await map.TrySetViewAsync(
-                new Geopoint(source.GetTileCenter(secondId)),
-                null,
-                null,
-                null,
-                MapAnimationKind.None));
-            AssertViewportTile(
-                await CaptureUntilColorAsync(map, 48, 176, 48),
-                48,
-                176,
-                48);
-
-            Assert.IsTrue(await map.TrySetViewAsync(
-                new Geopoint(source.GetTileCenter(thirdId)),
-                null,
-                null,
-                null,
-                MapAnimationKind.None));
-            AssertViewportTile(
-                await CaptureUntilColorAsync(map, 48, 48, 176),
-                48,
-                48,
-                176);
-
-            Assert.IsTrue(await map.TrySetViewAsync(
-                new Geopoint(source.GetTileCenter(firstId)),
-                null,
-                null,
-                null,
-                MapAnimationKind.None));
-            await WaitForAsync(() => source.GetRequestCount(firstId) >= 2);
-            AssertViewportTile(
-                await CaptureUntilColorAsync(map, 176, 48, 48),
-                176,
-                48,
-                48);
-            Assert.AreEqual(2, source.GetRequestCount(firstId));
-        });
-
-    [TestMethod]
-    public Task HybridQueueAtomicallyReplacesPreviouslyCommittedTile() =>
-        MapControlTestHost.LoadUIAsync(
-            () => new SwapChainPanel { Width = 640, Height = 480 },
-            async element =>
+    [UITestMethod]
+    public async Task RotatedRasterTilePreservesTextureOrientation()
+    {
+        var map = await LoadMapControlAsync();
+        const int zoom = 5;
+        TileId tileId = new(zoom, 16, 16);
+        TestRasterTileSource source = new(
+            zoom,
+            new Dictionary<TileId, TestRasterTile>
             {
-                var panel = (SwapChainPanel)element;
-                using MapRenderer renderer = new();
-                const long sourceId = 42;
-                const long generation = 7;
-                const int zoom = 5;
-                TileId tileId = new(zoom, 16, 16);
-                RasterTileKey key = new(sourceId, tileId);
-                TestRasterTileSource source = new(
-                    zoom,
-                    new Dictionary<TileId, TestRasterTile>
-                    {
-                        [tileId] = TestRasterTileSource.Solid(256, 0, 0, 0),
-                    });
-                BasicGeoposition center = source.GetTileCenter(tileId);
-                MapScene scene = MapCamera.CreateScene(
-                    center.Longitude,
-                    center.Latitude,
-                    zoom,
-                    zoom,
-                    640,
-                    480,
-                    0,
-                    0);
-                renderer.Attach(panel);
-                renderer.SetCameraTargetImmediately(
-                    center.Longitude,
-                    center.Latitude,
-                    zoom,
-                    640,
-                    480);
-                renderer.SetLayerRenderPlan(
-                    [
-                        new LayerRenderSnapshot(
-                            LayerRenderKind.HybridTiles,
-                            0,
-                            sourceId,
-                            true,
-                            1,
-                            TimeSpan.Zero,
-                            0,
-                            24,
-                            zoom,
-                            256),
-                    ]);
-                renderer.ActivateRasterTileSet(
-                    sourceId,
-                    generation,
-                    1,
-                    scene,
-                    id => id == tileId,
-                    RasterSourceKind.Custom,
-                    LayerRenderKind.HybridTiles,
-                    clearExistingTiles: false);
-
-                Assert.IsTrue(await renderer.QueueHybridTileAsync(
-                    CreateHybridTileData(
-                        source,
-                        key,
-                        generation,
-                        TestRasterTileSource.Solid(256, 208, 48, 48)),
-                    CancellationToken.None));
-                using CancellationTokenSource timeout =
-                    new(TimeSpan.FromSeconds(10));
-                MapRenderFrame first =
-                    await renderer.CaptureFrameAsync(timeout.Token);
-                AssertViewportTile(first, 208, 48, 48);
-
-                Assert.IsTrue(await renderer.QueueHybridTileAsync(
-                    CreateHybridTileData(
-                        source,
-                        key,
-                        generation,
-                        TestRasterTileSource.Solid(256, 48, 48, 208)),
-                    CancellationToken.None));
-                MapRenderFrame replacement =
-                    await renderer.CaptureFrameAsync(timeout.Token);
-
-                AssertViewportTile(replacement, 48, 48, 208);
-                Assert.AreEqual(
-                    0,
-                    FindColor(replacement, 208, 48, 48, 10).Length);
+                [tileId] = TestRasterTileSource.VerticalSplit(
+                    256,
+                    (224, 32, 32),
+                    (32, 32, 224)),
             });
+        map.MapStyle = MapStyle.Blank;
+        Assert.IsTrue(await map.TrySetViewAsync(
+            new Geopoint(source.GetTileCenter(tileId)),
+            zoom,
+            90,
+            null,
+            MapAnimationKind.None));
+        map.Layers.Add(new TestRasterTileLayer(source));
+
+        MapRenderFrame frame = await CaptureAsync(map);
+
+        ConnectedComponent red = Assert.ContainsSingle(
+            FindColor(frame, 224, 32, 32, minimumPixelCount: 20_000));
+        ConnectedComponent blue = Assert.ContainsSingle(
+            FindColor(frame, 32, 32, 224, minimumPixelCount: 20_000));
+        Assert.AreEqual(frame.Width / 2d, red.Bounds.CenterX, 2);
+        Assert.AreEqual(frame.Width / 2d, blue.Bounds.CenterX, 2);
+        double scale = map.XamlRoot.RasterizationScale;
+        Assert.AreEqual(256 * scale, red.Bounds.Width, 3);
+        Assert.AreEqual(256 * scale, blue.Bounds.Width, 3);
+        Assert.AreEqual(128 * scale, red.Bounds.Height, 3);
+        Assert.AreEqual(128 * scale, blue.Bounds.Height, 3);
+        Assert.AreNotEqual(red.Bounds.CenterY, blue.Bounds.CenterY);
+    }
+
+    [UITestMethod]
+    public async Task NewLayerGenerationReplacesAnInFlightLargeTile()
+    {
+        var map = await LoadMapControlAsync();
+        const int sourceZoom = 6;
+        const int displayZoom = 5;
+        Dictionary<TileId, TestRasterTile> firstTiles = [];
+        Dictionary<TileId, TestRasterTile> replacementTiles = [];
+        for (int y = 30; y <= 33; y++)
+        {
+            for (int x = 30; x <= 33; x++)
+            {
+                TileId id = new(sourceZoom, x, y);
+                firstTiles.Add(
+                    id,
+                    TestRasterTileSource.Solid(1024, 255, 128, 0));
+                replacementTiles.Add(
+                    id,
+                    TestRasterTileSource.Solid(1024, 128, 0, 255));
+            }
+        }
+        TestRasterTileSource firstSource = new(
+            sourceZoom,
+            firstTiles);
+        TestRasterTileSource replacementSource = new(
+            sourceZoom,
+            replacementTiles);
+        TestRasterTileLayer layer = await ConfigureMapAsync(
+            map,
+            firstSource,
+            new BasicGeoposition { Latitude = 0, Longitude = 0 },
+            displayZoom);
+
+        await WaitForAsync(() => firstSource.TotalRequestCount >= 8);
+        layer.ReplaceSource(replacementSource);
+
+        using CancellationTokenSource timeout =
+            new(TimeSpan.FromSeconds(10));
+        MapRenderFrame frame =
+            await map.CaptureRenderedFrameAsync(timeout.Token);
+
+        ConnectedComponent tile = Assert.ContainsSingle(
+            FindColor(frame, 128, 0, 255, minimumPixelCount: 100_000));
+        Assert.AreEqual(frame.Width / 2d, tile.Bounds.CenterX, 2);
+        Assert.AreEqual(frame.Height / 2d, tile.Bounds.CenterY, 2);
+        Assert.IsTrue(firstSource.TotalRequestCount >= 8);
+        Assert.IsTrue(replacementSource.TotalRequestCount >= 8);
+        Assert.AreEqual(
+            0,
+            FindColor(frame, 255, 128, 0, minimumPixelCount: 10).Length);
+    }
+
+    [UITestMethod]
+    public async Task CachePressureEvictsLeastRecentlyUsedOffscreenTile()
+    {
+        var map = await LoadMapControlAsync();
+        const int zoom = 5;
+        TileId firstId = new(zoom, 4, 16);
+        TileId secondId = new(zoom, 12, 16);
+        TileId thirdId = new(zoom, 20, 16);
+        TestRasterTileSource source = new(
+            zoom,
+            new Dictionary<TileId, TestRasterTile>
+            {
+                [firstId] = TestRasterTileSource.Solid(2048, 192, 32, 32),
+                [secondId] = TestRasterTileSource.Solid(2048, 32, 192, 32),
+                [thirdId] = TestRasterTileSource.Solid(2048, 32, 32, 192),
+            });
+        _ = await ConfigureMapAsync(
+            map,
+            source,
+            source.GetTileCenter(firstId));
+
+        MapRenderFrame first = await CaptureAsync(map);
+        AssertViewportTile(first, 192, 32, 32);
+
+        Assert.IsTrue(await map.TrySetViewAsync(
+            new Geopoint(source.GetTileCenter(secondId)),
+            null,
+            null,
+            null,
+            MapAnimationKind.None));
+        MapRenderFrame second = await CaptureUntilColorAsync(
+            map,
+            32,
+            192,
+            32);
+        AssertViewportTile(second, 32, 192, 32);
+
+        Assert.IsTrue(await map.TrySetViewAsync(
+            new Geopoint(source.GetTileCenter(thirdId)),
+            null,
+            null,
+            null,
+            MapAnimationKind.None));
+        MapRenderFrame third = await CaptureUntilColorAsync(
+            map,
+            32,
+            32,
+            192);
+        AssertViewportTile(third, 32, 32, 192);
+
+        Assert.IsTrue(await map.TrySetViewAsync(
+            new Geopoint(source.GetTileCenter(firstId)),
+            null,
+            null,
+            null,
+            MapAnimationKind.None));
+        await WaitForAsync(() => source.GetRequestCount(firstId) >= 2);
+        MapRenderFrame reloaded = await CaptureUntilColorAsync(
+            map,
+            192,
+            32,
+            32);
+        AssertViewportTile(reloaded, 192, 32, 32);
+        Assert.AreEqual(2, source.GetRequestCount(firstId));
+        Assert.AreEqual(1, source.GetRequestCount(secondId));
+        Assert.AreEqual(1, source.GetRequestCount(thirdId));
+    }
+
+    [UITestMethod]
+    public async Task HybridTileCommitsRasterBackgroundWithEmptyVectorPayload()
+    {
+        var map = await LoadMapControlAsync();
+        const int zoom = 5;
+        TileId tileId = new(zoom, 16, 16);
+        TestRasterTileSource source = new(
+            zoom,
+            new Dictionary<TileId, TestRasterTile>
+            {
+                [tileId] = TestRasterTileSource.Solid(256, 0, 192, 192),
+            });
+        map.MapStyle = MapStyle.Blank;
+        Assert.IsTrue(await map.TrySetViewAsync(
+            new Geopoint(source.GetTileCenter(tileId)),
+            zoom,
+            null,
+            null,
+            MapAnimationKind.None));
+        map.Layers.Add(new TestHybridRasterTileLayer(source));
+
+        MapRenderFrame frame = await CaptureAsync(map);
+
+        ConnectedComponent background = Assert.ContainsSingle(
+            FindColor(frame, 0, 192, 192, minimumPixelCount: 40_000));
+        Assert.AreEqual(frame.Width / 2d, background.Bounds.CenterX, 2);
+        Assert.AreEqual(frame.Height / 2d, background.Bounds.CenterY, 2);
+        double scale = map.XamlRoot.RasterizationScale;
+        Assert.AreEqual(256 * scale, background.Bounds.Width, 2);
+        Assert.AreEqual(256 * scale, background.Bounds.Height, 2);
+        Assert.AreEqual(1, source.GetRequestCount(tileId));
+    }
+
+    [UITestMethod]
+    public async Task RasterCoverageReportsFirstFullAndOpaqueMilestones()
+    {
+        var map = await LoadMapControlAsync();
+        using RenderingEventListener listener =
+            new("RasterCoverageMilestone");
+        const int zoom = 5;
+        TileId tileId = new(zoom, 16, 16);
+        TestRasterTileSource source = new(
+            zoom,
+            new Dictionary<TileId, TestRasterTile>
+            {
+                [tileId] = TestRasterTileSource.Solid(256, 160, 64, 192),
+            });
+
+        MapRenderFrame frame = await RenderAsync(
+            map,
+            source,
+            source.GetTileCenter(tileId));
+
+        AssertViewportTile(frame, 160, 64, 192);
+        string[] milestones =
+        [
+            .. listener.Events("RasterCoverageMilestone")
+                .Select(captured => (string)captured.Payload[3]!),
+        ];
+        Assert.Contains("FirstTile", milestones);
+        Assert.Contains("FullCoverage", milestones);
+        Assert.Contains("OpaqueCoverage", milestones);
+    }
+
+    [UITestMethod]
+    public async Task HybridVectorCacheEvictsLeastRecentlyUsedOffscreenTile()
+    {
+        var map = await LoadMapControlAsync();
+        const int zoom = 5;
+        const int vectorBytesPerTile = 18 * 1024 * 1024;
+        TileId firstId = new(zoom, 4, 16);
+        TileId secondId = new(zoom, 12, 16);
+        TileId thirdId = new(zoom, 20, 16);
+        TestRasterTileSource source = new(
+            zoom,
+            new Dictionary<TileId, TestRasterTile>
+            {
+                [firstId] = TestRasterTileSource.Solid(256, 176, 48, 48),
+                [secondId] = TestRasterTileSource.Solid(256, 48, 176, 48),
+                [thirdId] = TestRasterTileSource.Solid(256, 48, 48, 176),
+            },
+            hybridVectorByteSize: vectorBytesPerTile);
+        map.MapStyle = MapStyle.Blank;
+        Assert.IsTrue(await map.TrySetViewAsync(
+            new Geopoint(source.GetTileCenter(firstId)),
+            zoom,
+            null,
+            null,
+            MapAnimationKind.None));
+        map.Layers.Add(new TestHybridRasterTileLayer(source));
+
+        AssertViewportTile(await CaptureAsync(map), 176, 48, 48);
+
+        Assert.IsTrue(await map.TrySetViewAsync(
+            new Geopoint(source.GetTileCenter(secondId)),
+            null,
+            null,
+            null,
+            MapAnimationKind.None));
+        AssertViewportTile(
+            await CaptureUntilColorAsync(map, 48, 176, 48),
+            48,
+            176,
+            48);
+
+        Assert.IsTrue(await map.TrySetViewAsync(
+            new Geopoint(source.GetTileCenter(thirdId)),
+            null,
+            null,
+            null,
+            MapAnimationKind.None));
+        AssertViewportTile(
+            await CaptureUntilColorAsync(map, 48, 48, 176),
+            48,
+            48,
+            176);
+
+        Assert.IsTrue(await map.TrySetViewAsync(
+            new Geopoint(source.GetTileCenter(firstId)),
+            null,
+            null,
+            null,
+            MapAnimationKind.None));
+        await WaitForAsync(() => source.GetRequestCount(firstId) >= 2);
+        AssertViewportTile(
+            await CaptureUntilColorAsync(map, 176, 48, 48),
+            176,
+            48,
+            48);
+        Assert.AreEqual(2, source.GetRequestCount(firstId));
+    }
+
+    [UITestMethod]
+    public async Task HybridQueueAtomicallyReplacesPreviouslyCommittedTile()
+    {
+        var panel = await LoadUIAsync(new SwapChainPanel { Width = 640, Height = 480 });
+        using MapRenderer renderer = new();
+        const long sourceId = 42;
+        const long generation = 7;
+        const int zoom = 5;
+        TileId tileId = new(zoom, 16, 16);
+        RasterTileKey key = new(sourceId, tileId);
+        TestRasterTileSource source = new(
+            zoom,
+            new Dictionary<TileId, TestRasterTile>
+            {
+                [tileId] = TestRasterTileSource.Solid(256, 0, 0, 0),
+            });
+        BasicGeoposition center = source.GetTileCenter(tileId);
+        MapScene scene = MapCamera.CreateScene(
+            center.Longitude,
+            center.Latitude,
+            zoom,
+            zoom,
+            640,
+            480,
+            0,
+            0);
+        renderer.Attach(panel);
+        renderer.SetCameraTargetImmediately(
+            center.Longitude,
+            center.Latitude,
+            zoom,
+            640,
+            480);
+        renderer.SetLayerRenderPlan(
+            [
+                new LayerRenderSnapshot(
+                    LayerRenderKind.HybridTiles,
+                    0,
+                    sourceId,
+                    true,
+                    1,
+                    TimeSpan.Zero,
+                    0,
+                    24,
+                    zoom,
+                    256),
+            ]);
+        renderer.ActivateRasterTileSet(
+            sourceId,
+            generation,
+            1,
+            scene,
+            id => id == tileId,
+            RasterSourceKind.Custom,
+            LayerRenderKind.HybridTiles,
+            clearExistingTiles: false);
+
+        Assert.IsTrue(await renderer.QueueHybridTileAsync(
+            CreateHybridTileData(
+                source,
+                key,
+                generation,
+                TestRasterTileSource.Solid(256, 208, 48, 48)),
+            CancellationToken.None));
+        using CancellationTokenSource timeout =
+            new(TimeSpan.FromSeconds(10));
+        MapRenderFrame first =
+            await renderer.CaptureFrameAsync(timeout.Token);
+        AssertViewportTile(first, 208, 48, 48);
+
+        Assert.IsTrue(await renderer.QueueHybridTileAsync(
+            CreateHybridTileData(
+                source,
+                key,
+                generation,
+                TestRasterTileSource.Solid(256, 48, 48, 208)),
+            CancellationToken.None));
+        MapRenderFrame replacement =
+            await renderer.CaptureFrameAsync(timeout.Token);
+
+        AssertViewportTile(replacement, 48, 48, 208);
+        Assert.AreEqual(
+            0,
+            FindColor(replacement, 208, 48, 48, 10).Length);
+    }
 
     private static async Task<MapRenderFrame> RenderAsync(
         MapControl map,
@@ -563,7 +560,7 @@ public sealed class RasterRenderingTests
     {
         ConnectedComponent component = Assert.ContainsSingle(
             FindColor(frame, red, green, blue, minimumPixelCount: 10_000));
-        double tileWidth = MapControlTestUtilities.TileSize * MapControlTestHost.ContentHost.XamlRoot.RasterizationScale;
+        double tileWidth = MapControlTestUtilities.TileSize * ContentHost.XamlRoot.RasterizationScale;
         Assert.AreEqual(left == 0 ? frame.Width / 2d - tileWidth : left, component.Bounds.Left, 2);
         Assert.AreEqual(top, component.Bounds.Top, 2);
         Assert.AreEqual(tileWidth, component.Bounds.Width, 2);
@@ -580,7 +577,7 @@ public sealed class RasterRenderingTests
             FindColor(frame, red, green, blue, minimumPixelCount: 40_000));
         Assert.AreEqual(frame.Width / 2d, component.Bounds.CenterX, 2);
         Assert.AreEqual(frame.Height / 2d, component.Bounds.CenterY, 2);
-        double tileSize = MapControlTestUtilities.TileSize * MapControlTestHost.ContentHost.XamlRoot.RasterizationScale;
+        double tileSize = MapControlTestUtilities.TileSize * ContentHost.XamlRoot.RasterizationScale;
         Assert.AreEqual(tileSize, component.Bounds.Width, 2);
         Assert.AreEqual(tileSize, component.Bounds.Height, 2);
     }

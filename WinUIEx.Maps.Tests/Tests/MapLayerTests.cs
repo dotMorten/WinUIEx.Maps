@@ -21,9 +21,7 @@ public sealed class MapLayerTests
         Assert.AreEqual(typeof(MapLayerCollection), layers.PropertyType);
         Assert.IsTrue(layers.CanRead);
         Assert.IsTrue(layers.CanWrite);
-        AssertDependencyPropertyIdentifier(
-            typeof(MapControl),
-            nameof(MapControl.LayersProperty));
+        AssertDependencyPropertyIdentifier(typeof(MapControl).GetField(nameof(MapControl.LayersProperty)));
         Assert.IsNull(typeof(MapControl).GetProperty("MapElements"));
 
         ConstructorInfo constructor = Assert.ContainsSingle(typeof(MapElementsLayer).GetConstructors());
@@ -33,15 +31,9 @@ public sealed class MapLayerTests
         Assert.AreEqual(typeof(MapElementCollection), mapElements.PropertyType);
         Assert.IsTrue(mapElements.CanRead);
         Assert.IsTrue(mapElements.CanWrite);
-        AssertDependencyPropertyIdentifier(
-            typeof(MapElementsLayer),
-            nameof(MapElementsLayer.MapElementsProperty));
-        AssertDependencyPropertyIdentifier(
-            typeof(MapLayer),
-            nameof(MapLayer.AttributionProperty));
-        AssertDependencyPropertyIdentifier(
-            typeof(MapLayer),
-            nameof(MapLayer.AttributionLinkProperty));
+        AssertDependencyPropertyIdentifier(typeof(MapElementsLayer).GetField(nameof(MapElementsLayer.MapElementsProperty)));
+        AssertDependencyPropertyIdentifier(typeof(MapLayer).GetField(nameof(MapLayer.AttributionProperty)));
+        AssertDependencyPropertyIdentifier(typeof(MapLayer).GetField(nameof(MapLayer.AttributionLinkProperty)));
 
         PropertyInfo attribution = typeof(MapLayer).GetProperty(
             nameof(MapLayer.Attribution))!;
@@ -65,15 +57,18 @@ public sealed class MapLayerTests
         Assert.IsFalse(typeof(DependencyObject).IsAssignableFrom(typeof(MapIcon)));
     }
 
-    [TestMethod]
+    [UITestMethod]
+    [DoNotParallelize]
     public void CollectionDefaultsAreCreatedPerInstanceThroughSetValue()
     {
-        AssertConstructorCreatesCollectionThroughSetValue(
-            typeof(MapControl),
-            typeof(MapLayerCollection));
-        AssertConstructorCreatesCollectionThroughSetValue(
-            typeof(MapElementsLayer),
-            typeof(MapElementCollection));
+        var map = new MapControl();
+        var layer = new MapElementsLayer();
+        Assert.IsNotNull(map.Layers);
+        Assert.AreSame(map.Layers, map.ReadLocalValue(MapControl.LayersProperty));
+        Assert.AreNotSame(map.Layers, new MapControl().Layers);
+        Assert.IsNotNull(layer.MapElements);
+        Assert.AreSame(layer.MapElements, layer.ReadLocalValue(MapElementsLayer.MapElementsProperty));
+        Assert.AreNotSame(layer.MapElements, new MapElementsLayer().MapElements);
     }
 
     [TestMethod]
@@ -158,61 +153,12 @@ public sealed class MapLayerTests
 
     private static Geopoint CreateLocation() => new(new BasicGeoposition());
 
-    private static void AssertDependencyPropertyIdentifier(Type ownerType, string fieldName)
+    private static void AssertDependencyPropertyIdentifier(FieldInfo? field)
     {
-        FieldInfo field = ownerType.GetField(fieldName, BindingFlags.Public | BindingFlags.Static)!;
         Assert.IsNotNull(field);
+        Assert.IsTrue(field.IsStatic);
         Assert.AreEqual(typeof(DependencyProperty), field.FieldType);
         Assert.IsTrue(field.IsInitOnly);
-    }
-
-    private static void AssertConstructorCreatesCollectionThroughSetValue(
-        Type ownerType,
-        Type collectionType)
-    {
-        ConstructorInfo constructor = Assert.ContainsSingle(
-            candidate => candidate.GetParameters().Length == 0,
-            ownerType.GetConstructors());
-        MethodBase[] referencedMethods = GetReferencedMethods(constructor).ToArray();
-
-        Assert.Contains(
-            method => method is ConstructorInfo &&
-                method.DeclaringType == collectionType &&
-                method.GetParameters().Length == 0,
-            referencedMethods);
-        Assert.Contains(
-            method => method.Name == nameof(DependencyObject.SetValue) &&
-                method.DeclaringType == typeof(DependencyObject),
-            referencedMethods);
-    }
-
-    private static IEnumerable<MethodBase> GetReferencedMethods(MethodBase method)
-    {
-        byte[] instructions = method.GetMethodBody()!.GetILAsByteArray()!;
-        for (int index = 0; index <= instructions.Length - sizeof(int) - 1; index++)
-        {
-            byte opcode = instructions[index];
-            if (opcode is not (0x28 or 0x6F or 0x73))
-            {
-                continue;
-            }
-
-            int token = BitConverter.ToInt32(instructions, index + 1);
-            MethodBase? referencedMethod;
-            try
-            {
-                referencedMethod = method.Module.ResolveMethod(token);
-            }
-            catch (ArgumentException)
-            {
-                continue;
-            }
-
-            if (referencedMethod is not null)
-            {
-                yield return referencedMethod;
-            }
-        }
     }
 
     private sealed class TestMapElement : MapElement;

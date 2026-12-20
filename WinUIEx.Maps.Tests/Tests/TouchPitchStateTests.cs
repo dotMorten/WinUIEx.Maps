@@ -59,10 +59,10 @@ public sealed class TouchPitchStateTests
     }
 
     [TestMethod]
-    [DataRow(16, 0, true)]
-    [DataRow(17, 0, true)]
-    [DataRow(20, 6, true)]
-    [DataRow(20, 6.01, false)]
+    [DataRow(16d, 0d, true)]
+    [DataRow(17d, 0d, true)]
+    [DataRow(20d, 6d, true)]
+    [DataRow(20d, 6.01, false)]
     public void SeparationHasPriorityAtBoundaries(double vertical, double separation, bool consumed)
     {
         TouchPitchState state = Pair();
