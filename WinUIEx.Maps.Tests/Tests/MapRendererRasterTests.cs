@@ -21,7 +21,13 @@ public sealed class MapRendererRasterTests
 
         MapRenderFrame frame = renderer.CaptureOffscreenFrameForBenchmark();
 
-        Assert.AreSequenceEqual(new byte[] { 77, 51, 26, 255 }, frame.Pixels.ToArray());
+        ReadOnlySpan<byte> pixel = frame.Pixels.Span;
+        Assert.AreEqual(4, pixel.Length);
+        // UNORM conversion can round half-byte values either way across devices.
+        Assert.AreEqual(76.5, pixel[0], 0.5, "Blue");
+        Assert.AreEqual((byte)51, pixel[1], "Green");
+        Assert.AreEqual(25.5, pixel[2], 0.5, "Red");
+        Assert.AreEqual((byte)255, pixel[3], "Alpha");
     }
 
     [TestMethod]
