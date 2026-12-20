@@ -36,6 +36,7 @@
     <Version>1.1.0</Version>
     <Description>A WinUI 3 map control with Azure Maps vector and raster basemaps, custom tile layers, map elements, and using Direct3D rendering.</Description>
     <PackageReleaseNotes>
+       - Bundle task-specific agent skills.
        - Added TileLayerBase to allow low-level extension point in tile data acquisition, enabling rendering locally stored vector data, like GeoPackages, SQL Server queries, Shapefile etc.
     </PackageReleaseNotes>
   </PropertyGroup>
@@ -45,7 +46,6 @@
     <None Include="..\LICENSE.md" Pack="true" PackagePath="" />
     <None Include="..\README.md" Pack="true" PackagePath="" />
     <None Include="..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="" />
-    <None Include="skills\**" Pack="true" PackagePath="skills/" />
     <PackageReference Include="LibTessDotNet" Version="1.1.15" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.0.12" />
     <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.275">
@@ -53,4 +53,19 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
   </ItemGroup>
+
+  <!-- Keep links relative in the checkout, but pin packaged skills to the same revision as the nuspec. -->
+  <Target Name="PackMapSkills" BeforeTargets="_GetPackageFiles" DependsOnTargets="_InitializeNuspecRepositoryInformationProperties">
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(RepositoryCommit)', '^[0-9a-fA-F]{40}$'))"
+           Text="Packing map skills requires a Git checkout or a full commit ID supplied via -p:RepositoryCommit." />
+    <ItemGroup>
+      <_MapSkill Include="skills\*\SKILL.md" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)%(_MapSkill.Identity)"
+                      Lines="$([MSBuild]::Escape($([System.IO.File]::ReadAllText('%(_MapSkill.FullPath)').Replace('../../../', '$(RepositoryUrl)/blob/$(RepositoryCommit)/'))))"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <None Include="$(IntermediateOutputPath)%(_MapSkill.Identity)" Pack="true" PackagePath="%(_MapSkill.Identity)" />
+    </ItemGroup>
+  </Target>
 </Project>
