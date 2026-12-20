@@ -4,8 +4,7 @@ using WinUIEx.Maps.Rendering;
 namespace WinUIEx.Maps;
 
 /// <summary>Base for application-defined tile layers that do not require a URL template.</summary>
-/// <remarks>Configure this object on the UI thread. Only the handler returned by
-/// <see cref="CreateTileRequestHandler"/> runs on tile workers.</remarks>
+/// <remarks>Configure this object on the UI thread. Request handlers run on workers.</remarks>
 public abstract class TileLayerBase : MapLayer
 {
     private readonly long _runtimeId = TileLayer.AllocateRuntimeId();
@@ -88,6 +87,11 @@ public abstract class TileLayerBase : MapLayer
     /// Complete one response per request and honor its cancellation token. Do not retain requests.</remarks>
     protected abstract Func<TileRequest, CancellationToken, ValueTask> CreateTileRequestHandler();
 
+    /// <summary>Optionally captures a worker callback for explicit full-feature queries by ID.</summary>
+    /// <remarks>Called on the UI thread for vector layers. Capture only thread-safe source data,
+    /// never the layer. Handle concurrent batches and cancellation. Return null to opt out.</remarks>
+    protected virtual Func<FeatureRequest, CancellationToken, ValueTask>? CreateFeatureRequestHandler() => null;
+
     /// <summary>Returns inline vector style JSON, or null for raster images. Called on the UI thread.</summary>
     /// <remarks>Text uses the first installed font family requested by the style, with Windows font
     /// substitution. No external glyph or sprite resources are fetched.</remarks>
@@ -104,8 +108,13 @@ public abstract class TileLayerBase : MapLayer
 
     internal TileLayerSnapshot CreateSnapshot()
     {
-        _session ??= new HandlerTileAcquisitionSession(CreateTileRequestHandler(), GetStyleJson(),
-            Bounds, TileSize, MinSourceZoom, MaxSourceZoom);
+        if (_session is null)
+        {
+            var handler = CreateTileRequestHandler();
+            var style = GetStyleJson();
+            _session = new HandlerTileAcquisitionSession(handler, style, Bounds, TileSize, MinSourceZoom,
+                MaxSourceZoom, style is null ? null : CreateFeatureRequestHandler());
+        }
         return new(_runtimeId, Revision, _session, MinZoom, MaxZoom, IsVisible, Opacity, FadeDuration);
     }
 

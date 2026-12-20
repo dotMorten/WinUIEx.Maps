@@ -9,6 +9,8 @@ internal sealed class VectorRetainedSize(bool uniqueGeometry = false)
     private readonly HashSet<object> _seen = new(ReferenceEqualityComparer.Instance);
     internal long Bytes { get; private set; }
 
+    internal void AddPayload<T>() where T : struct => Bytes += Unsafe.SizeOf<T>();
+
     internal bool AddObject(object value, long bytes)
     {
         if (!uniqueGeometry && !_seen.Add(value))

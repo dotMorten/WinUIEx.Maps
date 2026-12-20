@@ -38,7 +38,8 @@ These are sibling skills in this package, not extra dependencies.
 | Task | Skill | Start with |
 | --- | --- | --- |
 | Bind, animate or fit a view | `winuiex-maps-camera` | `TrySetViewAsync` |
-| Pins, paths, regions and picking | `winuiex-maps-elements` | `MapElementsLayer` |
+| Pins, paths, regions and element events | `winuiex-maps-elements` | `MapElementsLayer` |
+| Identify features, inspect attributes or pick through layers | `winuiex-maps-identify` | `IdentifyAsync`, `IdentifyAllAsync` |
 | Traffic, incidents and weather | `winuiex-maps-azure-overlays` | `AzureTrafficLayer`, `AzureWeatherLayer` |
 | Image tile URLs | `winuiex-maps-raster-tiles` | `TileLayer` with `TileUrl` |
 | MVT, styles and 3D buildings | `winuiex-maps-vector-tiles` | `TileLayer` with `StyleUrl` |

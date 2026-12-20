@@ -548,7 +548,7 @@ internal sealed partial class VectorStyleAssets
         return false;
     }
 
-    private static int GetPointSymbolCount(VectorTileFeature feature) =>
+    internal static int GetPointSymbolCount(VectorTileFeature feature) =>
         feature.Points.Length != 0 ? feature.Points.Length : feature.Lines.Length;
 
     private static VectorTilePoint GetPointSymbolAnchor(VectorTileFeature feature, int index)
@@ -1817,7 +1817,7 @@ internal sealed partial class VectorStyleAssets
         return counts;
     }
 
-    private static long CreateSymbolGroupId(
+    internal static long CreateSymbolGroupId(
         int order,
         object identity,
         int geometryIndex = 0) =>

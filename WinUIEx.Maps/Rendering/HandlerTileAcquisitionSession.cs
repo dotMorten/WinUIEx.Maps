@@ -9,14 +9,19 @@ internal sealed class HandlerTileAcquisitionSession : RasterTileAcquisitionSessi
     private readonly Func<TileRequest, CancellationToken, ValueTask> _handler;
     private readonly TileLayerBounds _bounds;
     private readonly Lazy<VectorStyleAssets>? _style;
+    private readonly Func<FeatureRequest, CancellationToken, ValueTask>? _query;
 
     internal HandlerTileAcquisitionSession(Func<TileRequest, CancellationToken, ValueTask> handler,
-        string? styleJson, TileLayerBounds bounds, int tileSize, int minimumZoom, int maximumZoom)
+        string? styleJson, TileLayerBounds bounds, int tileSize, int minimumZoom, int maximumZoom,
+        Func<FeatureRequest, CancellationToken, ValueTask>? query = null)
     {
         ArgumentNullException.ThrowIfNull(handler);
         if (handler.Target is DependencyObject || handler.HasSingleTarget == false)
             throw new ArgumentException("Use a single worker handler independent of the UI layer.", nameof(handler));
         _handler = handler;
+        if (query is not null && (query.Target is DependencyObject || !query.HasSingleTarget || styleJson is null))
+            throw new ArgumentException("Use a single independent worker handler for a vector source.", nameof(query));
+        _query = query;
         _bounds = bounds;
         TileSize = tileSize;
         MinSourceZoom = minimumZoom;
@@ -75,11 +80,21 @@ internal sealed class HandlerTileAcquisitionSession : RasterTileAcquisitionSessi
     internal override async Task<DecodedVectorTile> GetVectorTileAsync(TileId id, CancellationToken cancellationToken)
     {
         long start = Stopwatch.GetTimestamp();
-        var request = new TileRequest(id, TileSize, true, cancellationToken);
+        var request = new TileRequest(id, TileSize, true, cancellationToken, _query is null ? null : this);
         await RequestAsync(request, cancellationToken).ConfigureAwait(false);
         var features = request.Features ?? request.Builder!.Build();
         VectorStyleAssets style = _style!.Value;
         var textures = await style.PrepareTexturesAsync(features, id.Zoom, cancellationToken).ConfigureAwait(false);
         return new(id, features, style, textures, null, 0, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+    }
+
+    internal async ValueTask QueryFeaturesAsync(FeatureRequest request, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (_query is null)
+            throw new NotSupportedException("This source does not support feature queries.");
+        await _query(request, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        request.VerifyResponse();
     }
 }

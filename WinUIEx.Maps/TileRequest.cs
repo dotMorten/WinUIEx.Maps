@@ -8,14 +8,17 @@ public sealed class TileRequest
 {
     private readonly bool _vector;
     private readonly CancellationToken _token;
+    private readonly HandlerTileAcquisitionSession? _featureSource;
     private bool _answered;
 
-    internal TileRequest(TileId id, int tileSize, bool vector, CancellationToken token)
+    internal TileRequest(TileId id, int tileSize, bool vector, CancellationToken token,
+        HandlerTileAcquisitionSession? featureSource = null)
     {
         Id = id;
         TileSize = tileSize;
         _vector = vector;
         _token = token;
+        _featureSource = featureSource;
         double scale = 1 << Zoom;
         Bounds = new(X / scale * 360 - 180, MapCamera.WorldYToLatitude((Y + 1) / scale),
             (X + 1) / scale * 360 - 180, MapCamera.WorldYToLatitude(Y / scale));
@@ -64,7 +67,7 @@ public sealed class TileRequest
     public VectorTileBuilder CreateVectorTileBuilder()
     {
         Answer(true);
-        return Builder = new VectorTileBuilder(Id, TileSize, _token);
+        return Builder = new VectorTileBuilder(Id, TileSize, _token, _featureSource);
     }
 
     /// <summary>Supplies a cacheable empty vector tile or transparent raster tile.</summary>

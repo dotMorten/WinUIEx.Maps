@@ -32,6 +32,7 @@ public sealed partial class UsgsTopoPage : Page
     public UsgsTopoPage()
     {
         InitializeComponent();
+        Map.Tapped += AttributesOverlay.Map_Tapped;
         Map.MapServiceToken = MapServiceTokenStore.Current;
         if (string.IsNullOrWhiteSpace(Map.MapServiceToken))
             _summary = "Set an Azure Maps token on Home to see the background map.";
@@ -180,6 +181,7 @@ public sealed partial class UsgsTopoPage : Page
                 Attribution = "USGS The National Map",
                 AttributionLink = new Uri("https://www.usgs.gov/tools/download-data-maps-national-map"),
             };
+            AttributesOverlay.Clear();
             if (_packages.IsEmpty)
                 Map.Layers.Add(layer);
             else

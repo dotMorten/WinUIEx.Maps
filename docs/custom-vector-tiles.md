@@ -330,6 +330,9 @@ sources. The [shapefile layer](../MapSample/Providers/ShapefileTileLayer.cs) use
 For complete examples, see the [Shapefiles sample](../MapSample/Samples/Maps/ShapefilePage.xaml.cs)
 and the [Local Vector Data (GeoPackage) sample](../MapSample/Samples/Maps/UsgsTopoPage.xaml.cs).
 
+For optional on-demand lookup of source records by ID, see
+[Implement a queryable TileLayerBase](identify.md#implement-a-queryable-tilelayerbase).
+
 ## Troubleshooting
 
 - **Blank layer:** verify both `TileUrl` and `StyleUrl`, and check that PBF tiles are valid

@@ -43,6 +43,16 @@ public sealed partial class MapPolygon : MapElement
         _paths = new PolygonPathCollection(this);
     }
 
+    /// <summary>Creates a polygon from the rings of all parts using the element's even-odd fill rule.</summary>
+    public MapPolygon(MapPolygonGeometry geometry) : this()
+    {
+        ArgumentNullException.ThrowIfNull(geometry);
+        if (geometry.Parts.Count == 1 && geometry.Parts[0].InteriorRings.Count == 0)
+            Path = geometry.Parts[0].ExteriorRing;
+        else
+            MutatePaths(paths => paths.AddRange(geometry.Rings));
+    }
+
     /// <summary>
     /// Gets or sets the single polygon contour, or <see langword="null"/> when
     /// <see cref="Paths"/> supplies the contours.
@@ -146,6 +156,12 @@ public sealed partial class MapPolygon : MapElement
     }
 
     internal MapPolygonState GetState() => Volatile.Read(ref _state);
+
+    internal (Geopath[] Paths, MapGeometryContour[] Contours) SnapshotPaths()
+    {
+        lock (_sync)
+            return (_state.Path is { } path ? [path] : _pathItems.ToArray(), _state.Geometry.Contours);
+    }
 
     private void UpdateState(Func<MapPolygonState, MapPolygonState> update)
     {

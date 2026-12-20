@@ -27,6 +27,16 @@ public sealed class TileLayerTests
         var factory = type.GetMethod("CreateTileRequestHandler", BindingFlags.NonPublic | BindingFlags.Instance)!;
         Assert.IsTrue(factory.IsAbstract && factory.IsFamily);
         Assert.AreEqual(typeof(Func<TileRequest, CancellationToken, ValueTask>), factory.ReturnType);
+        var query = type.GetMethod("CreateFeatureRequestHandler", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        Assert.IsTrue(query.IsFamily && query.IsVirtual && !query.IsAbstract);
+        Assert.AreEqual(typeof(Func<FeatureRequest, CancellationToken, ValueTask>), query.ReturnType);
+        Assert.IsNull(typeof(MapIdentifyResult).GetProperty("CanQueryFeature"));
+        Assert.IsNull(typeof(MapIdentifyResult).GetMethod("QueryFeatureAsync"));
+        Assert.IsNull(typeof(MapIdentifyResult).GetMethod("QueryFeaturesAsync"));
+        var getFeature = typeof(MapIdentifyResult).GetMethod("GetFeatureAsync", [typeof(CancellationToken)])!;
+        Assert.IsFalse(getFeature.IsStatic);
+        Assert.IsTrue(getFeature.GetParameters()[0].IsOptional);
+        Assert.AreEqual(typeof(ValueTask<MapFeature>), getFeature.ReturnType);
     }
 
     [TestMethod]

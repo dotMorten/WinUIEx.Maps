@@ -114,6 +114,14 @@
                 </NavigationViewItem>
                 <NavigationViewItemHeader Content="Interaction" />
                 <NavigationViewItem
+                    AutomationProperties.AutomationId="IdentifyNavigationItem"
+                    Content="Identify"
+                    Tag="identify">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="Find" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem
                     AutomationProperties.AutomationId="MapElementsNavigationItem"
                     Content="Map elements"
                     Tag="elements">

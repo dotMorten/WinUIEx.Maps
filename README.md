@@ -29,6 +29,7 @@ custom HTTP(S) tile layers without an Azure token.
 - [Documentation Overview](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/README.md)
 - [Getting started](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/getting-started.md)
 - [Map elements and interaction](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/map-elements-and-interaction.md)
+- [Identify features and map elements](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/identify.md)
 - [Azure traffic and weather](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/azure-traffic-and-weather.md)
 - [Custom raster tiles](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/custom-raster-tiles.md)
 - [Custom vector tiles](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/custom-vector-tiles.md)

@@ -806,9 +806,23 @@ public sealed class MapControlEventSourceTests
             .ToArray();
 
         Assert.AreSequenceEqual(
-            Enumerable.Range(1, 99),
+            Enumerable.Range(1, 100),
             events.Select(attribute => attribute.EventId).Order());
         Assert.AreEqual(events.Length, events.Select(attribute => attribute.EventId).Distinct().Count());
+    }
+
+    [TestMethod]
+    public void IdentifyReportsOnlyOptInCountsAndTiming()
+    {
+        using TestEventListener listener = new();
+        listener.Enable(EventLevel.Informational, MapControlEventSource.Keywords.Frames);
+        MapControlEventSource.Log.IdentifyQuery(1, 1, 0.1);
+        Assert.DoesNotContain(value => value.Id == 100, listener.Events);
+        listener.Enable(EventLevel.Verbose, MapControlEventSource.Keywords.Frames);
+        MapControlEventSource.Log.IdentifyQuery(0, 3, 0.125);
+        var query = listener.Single(100);
+        Assert.AreSequenceEqual(new[] { "topOnly", "hitCount", "elapsedMilliseconds" }, query.PayloadNames);
+        Assert.AreSequenceEqual(new object?[] { 0, 3, 0.125 }, query.Payload);
     }
 
     [TestMethod]

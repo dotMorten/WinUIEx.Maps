@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="MapSample.Samples.Maps.FeatureAttributesOverlay"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    HorizontalAlignment="Right" VerticalAlignment="Top"
+    MaxWidth="320" MaxHeight="360" Margin="12">
+    <Grid x:Name="Panel" Visibility="Collapsed" RowDefinitions="Auto,*" RowSpacing="8"
+        Padding="12" CornerRadius="{ThemeResource OverlayCornerRadius}"
+        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <TextBlock VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}"
+                Text="Attributes" />
+            <Button Grid.Column="1" Click="Close_Click" Style="{StaticResource SubtleButtonStyle}"
+                AutomationProperties.AutomationId="CloseAttributes" AutomationProperties.Name="Close attributes">
+                <FontIcon Glyph="&#xE711;" FontSize="12" />
+            </Button>
+        </Grid>
+        <ScrollViewer x:Name="Results" Grid.Row="1">
+            <TextBlock x:Name="Details" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                AutomationProperties.AutomationId="FeatureAttributes" AutomationProperties.LiveSetting="Polite" />
+        </ScrollViewer>
+    </Grid>
+</UserControl>

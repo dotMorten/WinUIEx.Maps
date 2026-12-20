@@ -179,6 +179,7 @@ payload inspection is best in PerfView's Events view.
 | 97 | `VectorCacheProtection` | Verbose/VectorTiles+Cache | resident and protected vector keys before eviction under CPU pressure, plus sources more than three levels finer than the displayed camera |
 | 98 | `VectorExtrusionMeshReuse` | Verbose/VectorTiles+Device | unique active tiles built and reused at accepted extrusion frame handoff, plus retained fallback draw batches, including split clips |
 | 99 | `VectorPointGlyphExpansion` | Verbose/VectorTiles+Icons | projected multi-glyph point runs, their candidate glyphs, and glyphs expanded into drawable placements after readiness and collision checks; emitted on symbol frame builds only |
+| 100 | `IdentifyQuery` | Verbose/Frames | single-hit flag, unique hit count and elapsed worker milliseconds including query-only preparation; excludes queue time, UI coordinate conversion and attribute access. No coordinates, IDs or feature data. |
 
 ### Frame-time investigations
 

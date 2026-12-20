@@ -112,6 +112,7 @@ internal sealed unsafe class ExtrusionMeshBuffer : IDisposable
     private int _capacity;
     private IntPtr _buffer;
     internal int Count { get; private set; }
+    internal ReadOnlySpan<VectorExtrusionVertex> PendingVertices => _vertices is null ? [] : new(_vertices, Count);
     internal IntPtr Pointer => _buffer;
     internal uint VertexStride { get; private set; } = (uint)sizeof(VectorExtrusionVertex);
     internal uint PaintStride { get; private set; } = (uint)sizeof(VectorExtrusionVertex);

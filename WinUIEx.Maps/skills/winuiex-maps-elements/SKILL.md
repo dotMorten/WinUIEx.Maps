@@ -36,6 +36,9 @@ Do not also place it in a XAML visual tree.
   `StrokeThickness`. `StrokeDashed` enables the built-in dash pattern.
 - For a `MapPolygon` use `Path` for one boundary or add contours to `Paths` for
   even-odd holes. Setting one form clears the other.
+- Use `element.GetGeometry()` for an immutable snapshot, not a live binding.
+  `new MapPolygon(area)` accepts `MapPolygonGeometry` including holes. Create
+  one `MapPolyline` per `MapPolylineGeometry.Paths` entry.
 - `ZIndex` orders elements within one layer only. `IsEnabled = false` removes
   an element from picking without hiding it. `IsVisible = false` hides it.
 - Subscribe to events on the **layer**. Only the topmost eligible hit is reported.

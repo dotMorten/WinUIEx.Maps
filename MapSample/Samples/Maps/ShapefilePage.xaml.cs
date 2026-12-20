@@ -18,6 +18,7 @@ public sealed partial class ShapefilePage : Page
     public ShapefilePage()
     {
         InitializeComponent();
+        Map.Tapped += AttributesOverlay.Map_Tapped;
         Map.Center = new Geopoint(new BasicGeoposition { Latitude = 18.7, Longitude = -66.5 });
         Map.ZoomLevel = 7;
         Unloaded += (_, _) => _load?.Cancel();

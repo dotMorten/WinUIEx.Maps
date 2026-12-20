@@ -11,10 +11,9 @@ namespace MapSample.Providers;
 
 internal static class ShapefileGeometry
 {
-    // Each read starts at an SHX-selected record. Z and M follow XY, so validate
-    // their lengths but leave them on disk when seeking to the next record.
+    // Each read starts at an SHX-selected record. Only original feature queries need Z.
     internal static void Read(Stream file, int length, int shapeType, TileLayerBounds tile,
-        VectorTileBuilder builder, string layer, ReadOnlySpan<KeyValuePair<string, string>> attributes,
+        FeatureGeometryWriter builder, string layer, ReadOnlySpan<KeyValuePair<string, string>> attributes,
         CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -31,7 +30,13 @@ internal static class ShapefileGeometry
             if (length != (type == 1 ? 20 : 28) && !(type == 11 && length == 36))
                 throw new InvalidDataException("Invalid Point length.");
             file.ReadExactly(header[..16]);
-            builder.AddPoint(layer, Position(header));
+            var point = Position(header);
+            if (!builder.IsTile && type == 11)
+            {
+                file.ReadExactly(header[..8]);
+                point.Altitude = ReadDoubleLittleEndian(header);
+            }
+            builder.AddPoint(layer, point);
             return;
         }
         bool multiPoint = type is 8 or 18 or 28;
@@ -53,20 +58,23 @@ internal static class ShapefileGeometry
             throw new InvalidDataException("Invalid shapefile coordinate array length.");
 
         // SBN bounds are quantized. Reject false positives before reading coordinates.
-        if (ReadDoubleLittleEndian(header[4..]) > tile.East || ReadDoubleLittleEndian(header[20..]) < tile.West ||
-            ReadDoubleLittleEndian(header[12..]) > tile.North || ReadDoubleLittleEndian(header[28..]) < tile.South)
+        if (builder.IsTile && (ReadDoubleLittleEndian(header[4..]) > tile.East || ReadDoubleLittleEndian(header[20..]) < tile.West ||
+            ReadDoubleLittleEndian(header[12..]) > tile.North || ReadDoubleLittleEndian(header[28..]) < tile.South))
             return;
 
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(xySize);
+        bool readZ = !builder.IsTile && type is > 10 and < 20;
+        int size = xySize + (readZ ? ordinateSize : 0);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(size);
         try
         {
-            var data = buffer.AsSpan(0, xySize);
+            var data = buffer.AsSpan(0, size);
             file.ReadExactly(data);
             var xy = data[(parts * 4)..];
+            var z = readZ ? data[(xySize + 16)..] : default;
             if (multiPoint)
             {
                 for (int i = 0; i < points; i++)
-                    builder.AddPoint(layer, Position(xy[(i * 16)..]));
+                    builder.AddPoint(layer, Position(xy, z, i));
                 return;
             }
             var positions = ArrayPool<BasicGeoposition>.Shared.Rent(points);
@@ -83,7 +91,7 @@ internal static class ShapefileGeometry
                     for (int i = start; i < end; i++)
                     {
                         token.ThrowIfCancellationRequested();
-                        positions[i] = Position(xy[(i * 16)..]);
+                        positions[i] = Position(xy, z, i);
                     }
                     if (rings is not null)
                         rings.Add(new Ring(positions.AsMemory(start, end - start)));
@@ -105,12 +113,13 @@ internal static class ShapefileGeometry
         }
     }
 
-    private static BasicGeoposition Position(ReadOnlySpan<byte> xy) =>
-        new() { Longitude = ReadDoubleLittleEndian(xy), Latitude = ReadDoubleLittleEndian(xy[8..]) };
+    private static BasicGeoposition Position(ReadOnlySpan<byte> xy, ReadOnlySpan<byte> z = default, int i = 0) =>
+        new() { Longitude = ReadDoubleLittleEndian(xy[(i * 16)..]), Latitude = ReadDoubleLittleEndian(xy[(i * 16 + 8)..]),
+            Altitude = z.IsEmpty ? 0 : ReadDoubleLittleEndian(z[(i * 8)..]) };
 
     // Esri exterior rings are clockwise. Parts need not be ordered, and islands
     // inside holes can themselves contain holes. Choose the smallest enclosing shell.
-    private static void AddPolygons(VectorTileBuilder builder, string layer, List<Ring> rings, CancellationToken token)
+    private static void AddPolygons(FeatureGeometryWriter builder, string layer, List<Ring> rings, CancellationToken token)
     {
         List<Ring> shells = rings.FindAll(r => r.Area < 0);
         shells.Sort((a, b) => b.Area.CompareTo(a.Area));

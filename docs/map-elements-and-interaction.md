@@ -4,6 +4,11 @@
 instances. This guide starts with one icon and builds toward hover, tap, and context-menu
 behavior.
 
+To query elements alongside custom vector features, or add a touch tolerance,
+see [Identify features and map elements](identify.md).
+Use `element.GetGeometry()` for an immutable [geographic snapshot](identify.md#work-with-original-geometry)
+without changing how the element is edited or drawn.
+
 ## 1. Add an element layer
 
 ```csharp

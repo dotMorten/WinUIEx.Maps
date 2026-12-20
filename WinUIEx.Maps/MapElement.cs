@@ -13,7 +13,7 @@ namespace WinUIEx.Maps;
 /// thread. Layer and element collection mutations remain UI-thread-only while attached to a
 /// <see cref="MapControl"/>.
 /// </remarks>
-public abstract class MapElement
+public abstract partial class MapElement
 {
     private MapElementState _state = new(true, true, 0);
 

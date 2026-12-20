@@ -18,7 +18,10 @@ public sealed partial class OpenStreetMapVectorTilesPage : Page
         Map.ZoomLevel = 16;
         Map.Pitch = 55;
         Map.Heading = 20;
-        Map.Layers.Add(new TileLayer(
+        Map.Layers.Add(CreateLayer());
+    }
+
+    internal static TileLayer CreateLayer() => new(
             new TileLayerOptions
             {
                 TileUrl = "https://tiles.openfreemap.org/planet/20260913_164504_pt/{z}/{x}/{y}.pbf",
@@ -30,6 +33,5 @@ public sealed partial class OpenStreetMapVectorTilesPage : Page
         {
             Attribution = "© OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors",
             AttributionLink = new Uri("https://openfreemap.org/"),
-        });
-    }
+        };
 }

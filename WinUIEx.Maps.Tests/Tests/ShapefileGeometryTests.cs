@@ -89,7 +89,7 @@ public sealed class ShapefileGeometryTests
         stream.SetLength(stream.Length - trim);
         stream.Position = 0;
         var builder = new VectorTileBuilder(new TileId(0, 0, 0), 256, default);
-        ShapefileGeometry.Read(stream, (int)stream.Length, type, TileLayerBounds.World, builder, "shapes", [], default);
+        ShapefileGeometry.Read(stream, (int)stream.Length, type, TileLayerBounds.World, new(builder, null), "shapes", [], default);
         Assert.AreEqual(xyEnd, stream.Position);
         return builder.Build();
     }

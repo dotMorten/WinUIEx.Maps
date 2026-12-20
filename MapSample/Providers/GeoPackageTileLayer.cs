@@ -3,6 +3,7 @@ using System;
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.IO;
@@ -23,6 +24,7 @@ internal sealed record GeoPackageTable(string Table, int MinZoom = 0, int Filter
 internal sealed class GeoPackageTileLayer : TileLayerBase
 {
     private readonly Func<TileRequest, CancellationToken, ValueTask> _readTile;
+    private readonly Func<FeatureRequest, CancellationToken, ValueTask>? _readFeatures;
     private readonly string? _style;
 
     internal GeoPackageTileLayer(GeoPackageRasterSource source)
@@ -41,6 +43,10 @@ internal sealed class GeoPackageTileLayer : TileLayerBase
             throw new ArgumentException("Select at least one GeoPackage.", nameof(packages));
         ArgumentException.ThrowIfNullOrWhiteSpace(styleJson);
         _style = styleJson;
+        var sources = new ConcurrentDictionary<string, GeoPackage>();
+        foreach (var package in packages)
+            package.RegisterSources(sources);
+        _readFeatures = (request, token) => sources[request.Source].ReadFeatures(request, token);
         Bounds = new TileLayerBounds(packages.Min(p => p.Bounds.West), packages.Min(p => p.Bounds.South),
             packages.Max(p => p.Bounds.East), packages.Max(p => p.Bounds.North));
         _readTile = (request, token) =>
@@ -48,6 +54,7 @@ internal sealed class GeoPackageTileLayer : TileLayerBase
             var builder = request.CreateVectorTileBuilder();
             if (overviewAtZoom?.Invoke(request.Zoom) is { } overview)
             {
+                overview.RegisterSources(sources);
                 overview.ReadTile(request, builder, token);
                 return ValueTask.CompletedTask;
             }
@@ -63,13 +70,18 @@ internal sealed class GeoPackageTileLayer : TileLayerBase
     protected override string? GetStyleJson() => _style;
 
     protected override Func<TileRequest, CancellationToken, ValueTask> CreateTileRequestHandler() => _readTile;
+    protected override Func<FeatureRequest, CancellationToken, ValueTask>? CreateFeatureRequestHandler() => _readFeatures;
 }
 
 // Geographic or Web Mercator feature tables. Prefer the standard R-tree over the NGA index.
 internal sealed class GeoPackage
 {
     private const double Radius = 6378137;
-    private sealed record Query(GeoPackageTable Layer, int Srs, string Sql, string Filter);
+    private sealed record Query(GeoPackageTable Layer, string Geometry, int Srs, string Sql, string Filter)
+    {
+        // Adjacent packages can have identical table names and row IDs.
+        internal string Source { get; } = Guid.NewGuid().ToString("N");
+    }
     private readonly ImmutableArray<Query> _queries;
     internal string Path { get; }
     internal TileLayerBounds Bounds { get; }
@@ -122,7 +134,7 @@ internal sealed class GeoPackage
             string index = $"rtree_{layer.Table}_{geometry}";
             string table = Quote(layer.Table);
             string column = Quote(geometry);
-            string fields = $"f.{column}";
+            string fields = $"f.rowid, f.{column}";
             if (!layer.LineAttributes.IsDefaultOrEmpty)
                 foreach (string name in layer.LineAttributes)
                     fields += $", f.{Quote(name)}";
@@ -166,7 +178,7 @@ internal sealed class GeoPackage
             // Validate each configured index and column before replacing a working layer.
             command.CommandText = sql + filter + " LIMIT 0";
             command.Prepare();
-            queries.Add(new(layer, srs, sql, filter));
+            queries.Add(new(layer, geometry, srs, sql, filter));
         }
         if (queries.Count == 0)
             throw new InvalidDataException("No supported feature tables found in the GeoPackage.");
@@ -208,28 +220,82 @@ internal sealed class GeoPackage
             command.CommandText = request.Zoom < query.Layer.FilterBelowZoom
                 ? query.Sql + query.Filter : query.Sql;
             using var reader = command.ExecuteReader();
-            var attributes = new KeyValuePair<string, string>[reader.FieldCount - (query.Layer.PolygonBand.HasValue ? 2 : 1)];
+            var attributes = new KeyValuePair<string, string>[reader.FieldCount - (query.Layer.PolygonBand.HasValue ? 3 : 2)];
             while (reader.Read())
             {
                 token.ThrowIfCancellationRequested();
-                if (reader.IsDBNull(0))
+                if (reader.IsDBNull(1))
                     continue;
                 for (int i = 0; i < attributes.Length; i++)
-                    attributes[i] = new(query.Layer.LineAttributes[i], reader.IsDBNull(i + 1) ? "" :
-                        reader.GetFieldType(i + 1) == typeof(double)
-                            ? reader.GetDouble(i + 1).ToString(CultureInfo.InvariantCulture)
-                            : reader.GetString(i + 1).Trim());
-                string polygonLayer = query.Layer.PolygonBand is { } band && !reader.IsDBNull(attributes.Length + 1)
-                    ? band.Classify(reader.GetDouble(attributes.Length + 1)) : query.Layer.Table;
-                using var data = new BinaryReader(reader.GetStream(0));
-                ReadGeometry(data, query, builder, attributes, polygonLayer, token);
+                    attributes[i] = new(query.Layer.LineAttributes[i], reader.IsDBNull(i + 2) ? "" :
+                        reader.GetFieldType(i + 2) == typeof(double)
+                            ? reader.GetDouble(i + 2).ToString(CultureInfo.InvariantCulture)
+                            : reader.GetString(i + 2).Trim());
+                string polygonLayer = query.Layer.PolygonBand is { } band && !reader.IsDBNull(attributes.Length + 2)
+                    ? band.Classify(reader.GetDouble(attributes.Length + 2)) : query.Layer.Table;
+                var id = new TileFeatureId(reader.GetInt64(0), query.Source);
+                using var data = new BinaryReader(reader.GetStream(1));
+                ReadGeometry(data, query, new(builder, id), attributes, polygonLayer, token);
             }
         }
     }
 
     private static double ProjectY(double latitude) => Radius * Math.Asinh(Math.Tan(latitude * Math.PI / 180));
 
-    private static void ReadGeometry(BinaryReader data, Query query, VectorTileBuilder builder,
+    internal void RegisterSources(ConcurrentDictionary<string, GeoPackage> sources)
+    {
+        foreach (var query in _queries)
+            sources.TryAdd(query.Source, this);
+    }
+
+    internal ValueTask ReadFeatures(FeatureRequest request, CancellationToken token)
+    {
+        var query = _queries.Single(q => q.Source == request.Source);
+        using var db = Connect(Path);
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "PRAGMA trusted_schema = OFF";
+        command.ExecuteNonQuery();
+        foreach (var ids in request.Ids.Chunk(900))
+        {
+            token.ThrowIfCancellationRequested();
+            command.Parameters.Clear();
+            var parameters = new string[ids.Length];
+            for (int i = 0; i < ids.Length; i++)
+            {
+                parameters[i] = $"$id{i}";
+                command.Parameters.AddWithValue(parameters[i], ids[i]);
+            }
+            command.CommandText = $"SELECT rowid, * FROM {Quote(query.Layer.Table)} WHERE rowid IN ({string.Join(",", parameters)})";
+            using var reader = command.ExecuteReader();
+            int geometry = reader.GetOrdinal(query.Geometry);
+            var missing = new HashSet<long>(ids);
+            while (reader.Read())
+            {
+                token.ThrowIfCancellationRequested();
+                long id = reader.GetInt64(0);
+                var attributes = new Dictionary<string, object?>(StringComparer.Ordinal);
+                for (int i = 1; i < reader.FieldCount; i++)
+                    if (i != geometry)
+                        attributes.Add(reader.GetName(i), reader.IsDBNull(i) ? null : reader.GetValue(i));
+                MapGeometry? shape = null;
+                if (!reader.IsDBNull(geometry))
+                {
+                    using var data = new BinaryReader(reader.GetStream(geometry));
+                    FeatureGeometryWriter writer = new();
+                    ReadGeometry(data, query, writer, [], query.Layer.Table, token);
+                    shape = writer.Build();
+                }
+                request.SetFeature(id, new(shape, attributes));
+                missing.Remove(id);
+            }
+            foreach (long id in missing)
+                request.SetFeature(id, null);
+        }
+        return ValueTask.CompletedTask;
+    }
+
+    private static void ReadGeometry(BinaryReader data, Query query, FeatureGeometryWriter builder,
         KeyValuePair<string, string>[] attributes, string polygonLayer, CancellationToken token)
     {
         string table = query.Layer.Table;
@@ -261,11 +327,10 @@ internal sealed class GeoPackage
                 x = x / Radius * 180 / Math.PI;
                 y = Math.Atan(Math.Sinh(y / Radius)) * 180 / Math.PI;
             }
-            if (type >= 1000)
-                data.ReadDouble(); // Z or M
-            if (type >= 3000)
-                data.ReadDouble(); // M after Z
-            return new BasicGeoposition { Longitude = x, Latitude = y };
+            double altitude = type is >= 1000 and < 2000 or >= 3000 ? ReadDouble(little) : 0;
+            if (type >= 2000)
+                data.ReadDouble(); // M
+            return new BasicGeoposition { Longitude = x, Latitude = y, Altitude = altitude };
         }
 
         void ReadWkb(uint expected, int depth)
@@ -327,6 +392,17 @@ internal sealed class GeoPackage
             }
             if (count == 1)
                 throw new InvalidDataException("Expected a line geometry.");
+
+            if (!builder.IsTile)
+            {
+                if (count > (data.BaseStream.Length - data.BaseStream.Position) / 16)
+                    throw new InvalidDataException("Truncated line geometry.");
+                var path = new BasicGeoposition[checked((int)count)];
+                for (int i = 0; i < path.Length; i++)
+                    path[i] = ReadPosition(type, little);
+                builder.AddLine(table, path, attributes);
+                return;
+            }
 
             // Bound temporary storage even for a single very long feature.
             var points = ArrayPool<BasicGeoposition>.Shared.Rent((int)Math.Min(count, 4096));

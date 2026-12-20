@@ -68,6 +68,7 @@ public sealed partial class MainWindow : Window
             "shapefiles" => typeof(ShapefilePage),
             "openstreetmap-vector" => typeof(OpenStreetMapVectorTilesPage),
             "elements" => typeof(MapElementsPage),
+            "identify" => typeof(IdentifyPage),
             "camera" => typeof(CameraBindingPage),
             "set-view" => typeof(TrySetViewPage),
             "location" => typeof(CurrentLocationPage),

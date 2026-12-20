@@ -893,7 +893,7 @@ internal sealed class VectorTileFeatureCollection
     {
     }
 
-    internal VectorTileFeatureCollection(VectorTileFeature[] features, bool uniqueGeometry)
+    internal VectorTileFeatureCollection(VectorTileFeature[] features, bool uniqueGeometry, long featureKeyBytes = 0)
     {
         Features = features;
         _featuresBySourceLayer = features
@@ -910,7 +910,7 @@ internal sealed class VectorTileFeatureCollection
         PolygonTriangleCount = features.Sum(feature =>
             feature.Polygons.Sum(polygon => polygon.FillTriangles.Length / 3));
         ByteSize = features.Sum(feature => feature.ByteSize);
-        RetainedByteSize = EstimateRetainedBytes(uniqueGeometry);
+        RetainedByteSize = EstimateRetainedBytes(uniqueGeometry) + featureKeyBytes;
     }
 
     internal VectorTileFeature[] Features { get; }
@@ -979,7 +979,7 @@ internal sealed class VectorTileFeatureCollection
             : [];
 }
 
-internal sealed record VectorTileFeature(
+internal record VectorTileFeature(
     string SourceLayer,
     VectorTileGeometryType GeometryType,
     VectorTilePoint[] Points,

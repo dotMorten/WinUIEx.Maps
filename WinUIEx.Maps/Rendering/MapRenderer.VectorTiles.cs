@@ -2234,6 +2234,10 @@ internal sealed partial class MapRenderer
         private long _accessibilityBytes;
 
         internal int Style { get; } = style;
+        internal VectorLineResolution IdentifyLines => _resolvedLines;
+        internal VectorPolygonResolution IdentifyPolygons => _resolvedPolygons;
+        internal VectorSymbolResolution IdentifySymbols => _resolved;
+        internal VectorTileFeatureCollection IdentifyFeatures => features;
         private IncidentSpatialIndex? _incidentIndex;
 
         internal IncidentSpatialIndex GetIncidentIndex() =>

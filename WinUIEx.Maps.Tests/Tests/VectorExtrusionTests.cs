@@ -315,6 +315,72 @@ public sealed class VectorExtrusionTests
     }
 
     [TestMethod]
+    public void IdentifyHonorsExtrusionPatternHolesAndPartialFallbackClip()
+    {
+        var feature = Assert.ContainsSingle(VectorTileDecoder.Decode(TileBytes()).GetSourceLayer("building"));
+        ExtrusionIdentifyMesh mesh = new(
+            [new(Vector3.Zero, default, default, Vector2.Zero),
+             new(Vector3.UnitX, default, default, Vector2.UnitX),
+             new(Vector3.UnitY, default, default, Vector2.UnitY)],
+            [new(0, 3, feature)], true, CancellationToken.None);
+        MapIconPixelData pattern = new(1, 1, [0, 0, 255, 255, 0, 0, 0, 0], 2, 1);
+        ExtrusionIdentifySource source = new(
+            [new(mesh, new(-128, -128, 256, 0), new(0, 0, 0.5f, 1), new(2, 0, 0, 0), pattern)],
+            256, 256, 0, 0);
+
+        IdentifyQuery query = new(true);
+        source.Query(96, 32, ref query);
+        Assert.IsNull(query.First, "The transparent texel is discarded by the shader.");
+        source.Query(160, 32, ref query);
+        Assert.IsNull(query.First, "The opaque repeat belongs to a replacement tile.");
+        source.Query(32, 32, ref query);
+        Assert.AreSame(feature, query.First?.Feature);
+    }
+
+    [TestMethod]
+    public async Task IdentifyUsesTranslatedRoofAndWallDepthOverLaterFlatGeometry()
+    {
+        MapboxVectorTileBuilder builder = new();
+        foreach (int height in new[] { 100, 0 })
+            builder.AddPolygon("building",
+                [[new(1536, 1536), new(2560, 1536), new(2560, 2560), new(1536, 2560)]],
+                new Dictionary<string, object>
+                {
+                    ["color"] = height == 0 ? "#00f" : "#f00", ["height"] = height, ["base"] = height / 2
+                });
+        byte[] bytes = builder.Build();
+        var source = TestVectorTileSource.Create(new(16, 32768, 32768), bytes,
+            """
+            {"version":8,"light":{"intensity":0},"layers":[{
+              "type":"fill-extrusion","source-layer":"building","paint":{
+                "fill-extrusion-height":["get","height"],"fill-extrusion-base":["get","base"],
+                "fill-extrusion-translate":[64,0],"fill-extrusion-color":["get","color"]
+              }
+            }]}
+            """, "{}", [0, 0, 0, 0], 1, 1);
+        using MapRenderer renderer = new();
+        renderer.InitializeOffscreenForBenchmark(512, 512);
+        Setup(renderer, source, 55, bytes);
+        await Settle(renderer);
+        var frame = renderer.CaptureOffscreenFrameForBenchmark();
+
+        await Check(220, "#f00"); // raised roof outside the ground footprint
+        await Check(247, "#f00"); // wall in front of the flat feature
+        await Check(266, "#00f"); // below the elevated base
+        var miss = await renderer.IdentifyAsync(256, 247, true);
+        Assert.IsNull(miss.First);
+
+        async Task Check(int y, string expected)
+        {
+            int channel = expected == "#f00" ? 2 : 0;
+            Assert.IsGreaterThan((byte)100, frame.Pixels.Span[(y * 512 + 320) * 4 + channel]);
+            var query = await renderer.IdentifyAsync(320.5, y + 0.5, false, 0);
+            var hit = Assert.ContainsSingle(query.Hits!);
+            Assert.AreEqual(expected, hit.Feature!.Properties.Single(p => p.Name == "color").Value.StringValue);
+        }
+    }
+
+    [TestMethod]
     public void OrdinaryMapsNeverAllocateExtrusionResources()
     {
         using MapRenderer renderer = new();

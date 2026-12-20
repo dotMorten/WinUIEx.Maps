@@ -2218,4 +2218,11 @@ internal sealed class MapControlEventSource : EventSource
         if (IsEnabled(EventLevel.Verbose, Keywords.VectorTiles | Keywords.Icons))
             WriteEvent(99, runCount, candidateGlyphs, expandedGlyphs);
     }
+
+    [Event(100, Level = EventLevel.Verbose, Keywords = Keywords.Frames)]
+    public void IdentifyQuery(int topOnly, int hitCount, double elapsedMilliseconds)
+    {
+        if (IsEnabled(EventLevel.Verbose, Keywords.Frames))
+            WriteEvent(100, topOnly, hitCount, elapsedMilliseconds);
+    }
 }

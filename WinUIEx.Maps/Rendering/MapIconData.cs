@@ -237,6 +237,25 @@ internal sealed class MapIconSpatialIndex
         return _visibleSnapshots.AsSpan(0, _icons.Length);
     }
 
+    // Identification outlives the publication lock and must not reuse render scratch.
+    internal object Publication => _icons;
+
+    internal bool MatchesForIdentify(MapIconSnapshot[] icons) =>
+        _inDrawOrder && _icons.AsSpan().SequenceEqual(icons);
+
+    internal MapIconSnapshot[] CopyForIdentify()
+    {
+        if (_inDrawOrder || _icons.Length == 0)
+            return _icons.AsSpan().ToArray();
+
+        int[] order = Enumerable.Range(0, _icons.Length).ToArray();
+        Array.Sort(order, CompareOrder);
+        MapIconSnapshot[] snapshots = new MapIconSnapshot[order.Length];
+        for (int index = 0; index < order.Length; index++)
+            snapshots[index] = _icons[order[index]];
+        return snapshots;
+    }
+
     private int CompareOrder(int left, int right)
     {
         int layer = _icons[left].LayerIndex.CompareTo(_icons[right].LayerIndex);
@@ -599,7 +618,7 @@ internal sealed class MapIconSpatialIndex
 /// </summary>
 /// <remarks>
 /// The texture identifier and version reject superseded UI rasterizations. Pixel bytes are
-/// retained only for device recreation and must never be included in ETW.
+/// retained for device recreation and painted-pixel identification and must never be included in ETW.
 /// Map-element priority is retained with the pixels so device recreation preserves scheduling.
 /// </remarks>
 internal sealed record MapIconPixelData(

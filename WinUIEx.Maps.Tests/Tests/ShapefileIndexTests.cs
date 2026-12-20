@@ -1,5 +1,6 @@
 using MapSample.Providers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using WinUIEx.Maps.Rendering;
 using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace WinUIEx.Maps.Tests;
@@ -7,6 +8,72 @@ namespace WinUIEx.Maps.Tests;
 [TestClass]
 public sealed class ShapefileIndexTests
 {
+    [TestMethod]
+    public async Task QueryReadsOriginalShapeAndMatchingDbfRowByOrdinal()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        string FileName(string extension) => Path.Combine(folder.FullName, "roads." + extension);
+        try
+        {
+            var (shx, sbn, sbx) = CreateIndexes();
+            WriteInt32BigEndian(shx.AsSpan(112), 40);
+            File.WriteAllBytes(FileName("shx"), shx);
+            File.WriteAllBytes(FileName("sbn"), sbn);
+            File.WriteAllBytes(FileName("sbx"), sbx);
+            File.WriteAllText(FileName("prj"), "GEOGCS[\"GCS_WGS_1984\"");
+            byte[] shp = new byte[276];
+            WriteInt32BigEndian(shp, 9994);
+            WriteInt32BigEndian(shp.AsSpan(24), shp.Length / 2);
+            WriteInt32LittleEndian(shp.AsSpan(32), 3);
+            for (int i = 0; i < 2; i++)
+            {
+                int start = 100 + i * 88;
+                WriteInt32BigEndian(shp.AsSpan(start), i + 1);
+                WriteInt32BigEndian(shp.AsSpan(start + 4), 40);
+                WriteInt32LittleEndian(shp.AsSpan(start + 8), 3);
+                WriteInt32LittleEndian(shp.AsSpan(start + 44), 1);
+                WriteInt32LittleEndian(shp.AsSpan(start + 48), 2);
+                WriteDoubleLittleEndian(shp.AsSpan(start + 56), -10d - i);
+                WriteDoubleLittleEndian(shp.AsSpan(start + 72), 10d + i);
+            }
+            File.WriteAllBytes(FileName("shp"), shp);
+            byte[] dbf = new byte[113];
+            WriteInt32LittleEndian(dbf.AsSpan(4), 2);
+            WriteUInt16LittleEndian(dbf.AsSpan(8), 97);
+            WriteUInt16LittleEndian(dbf.AsSpan(10), 8);
+            "CLASS"u8.CopyTo(dbf.AsSpan(32));
+            dbf[43] = (byte)'N';
+            dbf[48] = 2;
+            "NAME"u8.CopyTo(dbf.AsSpan(64));
+            dbf[75] = (byte)'C';
+            dbf[80] = 5;
+            dbf[96] = 13;
+            "  1First  2Other"u8.CopyTo(dbf.AsSpan(97));
+            File.WriteAllBytes(FileName("dbf"), dbf);
+
+            var source = new ShapefileSource(FileName("shp"), "CLASS", default);
+            var session = new HandlerTileAcquisitionSession(source.ReadTile,
+                """{"version":8,"layers":[{"id":"road","type":"line","source-layer":"roads","paint":{"line-width":2}}]}""",
+                TileLayerBounds.World, 256, 0, 18, source.ReadFeatures);
+            var tile = await session.GetVectorTileAsync(default, default);
+            Assert.HasCount(2, tile.Features.Features);
+            var selected = tile.Features.Features.Single(f => Assert.ContainsSingle(f.Properties).Value.StringValue == "2");
+            Assert.AreEqual("CLASS", selected.Properties[0].Name);
+            var hit = new MapIdentifyResult(null!, null, selected);
+            var full = await hit.GetFeatureAsync();
+            Assert.IsNotNull(full);
+            Assert.AreEqual("Other", full.Attributes["NAME"]);
+            Assert.AreEqual(2L, full.Attributes["CLASS"]);
+            Assert.AreEqual(-11d, Assert.ContainsSingle(((MapPolylineGeometry)full.Geometry!).Paths).Positions[0].Longitude);
+        }
+        finally
+        {
+            foreach (var file in folder.GetFiles())
+                file.Delete();
+            folder.Delete();
+        }
+    }
+
     [TestMethod]
     public void SpatialBinsResolveOneBasedIdsThroughShxInWordUnits()
     {

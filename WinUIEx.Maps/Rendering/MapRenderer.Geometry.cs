@@ -679,6 +679,10 @@ internal sealed partial class MapRenderer
             vertices[Count++] = new GeometryVertex(point);
         }
 
+        internal Vector2 Position(int index) => Stride == sizeof(Vector2)
+            ? ((Vector2*)_buffer)[index]
+            : ((GeometryVertex*)_buffer)[index].Position;
+
         internal void CopyTo(Span<MapScreenPoint> points)
         {
             for (int i = 0; i < Count; i++)
