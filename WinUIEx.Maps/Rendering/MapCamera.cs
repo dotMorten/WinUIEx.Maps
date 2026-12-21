@@ -661,7 +661,7 @@ internal static class MapCamera
         }
     }
 
-    private static void RotateViewportOffset(
+    internal static void RotateViewportOffset(
         double x,
         double y,
         double heading,

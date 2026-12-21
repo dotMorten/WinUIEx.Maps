@@ -28,6 +28,7 @@ internal static class VectorStyleCompatibility
             {
                 ["background"] = ["visibility"],
                 ["fill"] = ["visibility"],
+                ["circle"] = ["visibility", "circle-sort-key"],
                 ["fill-extrusion"] = ["visibility"],
                 ["line"] =
                 [
@@ -95,6 +96,13 @@ internal static class VectorStyleCompatibility
                     "fill-translate",
                     "fill-translate-anchor",
                     "fill-antialias",
+                ],
+                ["circle"] =
+                [
+                    "circle-radius", "circle-color", "circle-opacity", "circle-blur",
+                    "circle-stroke-width", "circle-stroke-color", "circle-stroke-opacity",
+                    "circle-translate", "circle-translate-anchor",
+                    "circle-pitch-alignment", "circle-pitch-scale",
                 ],
                 ["fill-extrusion"] =
                 [

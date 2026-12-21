@@ -96,6 +96,29 @@ public sealed class TileLayerTests
     }
 
     [TestMethod]
+    public void BuilderCopiesPointAndPolygonFieldsWithoutMergingDistinctRecords()
+    {
+        var builder = new VectorTileBuilder(new TileId(0, 0, 0), 256, default);
+        KeyValuePair<string, string>[] fields = [new("name", "First")];
+        builder.AddPoint("places", default, fields, null);
+        fields[0] = new("name", "Second");
+        builder.AddPoint("places", new() { Longitude = 10 }, fields, null);
+        fields[0] = new("name", "Park");
+        builder.AddPolygon("areas", [new BasicGeoposition[]
+        {
+            new() { Longitude = 1, Latitude = 1 },
+            new() { Longitude = 1, Latitude = 10 },
+            new() { Longitude = 10, Latitude = 10 },
+        }], fields, null);
+        fields[0] = new("name", "Changed");
+        var features = builder.Build().Features;
+        Assert.HasCount(3, features);
+        Assert.AreSequenceEqual(new[] { "First", "Second", "Park" },
+            features.Select(feature => Assert.ContainsSingle(feature.Properties).Value.StringValue).ToArray());
+        Assert.ContainsSingle(features[2].Polygons);
+    }
+
+    [TestMethod]
     public void BuilderSimplifiesDenseSegmentsButPreservesCornersAndSeams()
     {
         var builder = new VectorTileBuilder(new TileId(1, 1, 1), 256, default);

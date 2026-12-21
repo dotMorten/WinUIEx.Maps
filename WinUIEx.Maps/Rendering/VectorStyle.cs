@@ -320,6 +320,9 @@ internal sealed partial class VectorStyleAssets
                 return false;
             }
         }
+        foreach (var layer in _style.CircleLayers)
+            if (!layer.CanReuseZoom(previousZoom, zoom))
+                return false;
         return true;
     }
 
@@ -370,6 +373,8 @@ internal sealed partial class VectorStyleAssets
         }
 
         Dictionary<long, VectorSpriteTextureData> textures = [];
+        if (_style.CircleLayers.Length != 0 && features.PointCount != 0)
+            textures.Add(CircleTexture.TextureId, CircleTexture);
         foreach (double zoom in _style.GetPreparationZooms(tileZoom))
         {
             Resolve(
@@ -468,7 +473,8 @@ internal sealed partial class VectorStyleAssets
             counts.UnavailableSpriteCount,
             counts.ResolvedGlyphCount,
             counts.UnavailableGlyphCount,
-            iconCount);
+            iconCount,
+            counts.CirclePaintCount);
     }
 
     internal VectorTileAccessibilityFeature[] ResolveAccessibilityFeatures(
@@ -1814,6 +1820,8 @@ internal sealed partial class VectorStyleAssets
                 }
             }
         }
+        if (symbols is not null)
+            ResolveCircles(features, zoom, symbols, ref counts, cancellationToken);
         return counts;
     }
 
@@ -1827,6 +1835,7 @@ internal sealed partial class VectorStyleAssets
 
     internal struct VectorStyleResolutionCounts
     {
+        internal int CirclePaintCount;
         internal int EvaluationFailureCount;
         internal int UnavailableSpriteCount;
         internal int UnavailableGlyphCount;
@@ -1854,7 +1863,8 @@ internal sealed partial class VectorStyle
         VectorFillStyleLayer[] fillLayers,
         VectorBackgroundStyleLayer[] backgroundLayers,
         int[] unsupportedLayerCounts,
-        VectorExtrusionStyleLayer[]? extrusionLayers = null)
+        VectorExtrusionStyleLayer[]? extrusionLayers = null,
+        VectorCircleStyleLayer[]? circleLayers = null)
     {
         IconLayers = layers;
         TextLayers = textLayers;
@@ -1863,6 +1873,7 @@ internal sealed partial class VectorStyle
         BackgroundLayers = backgroundLayers;
         _unsupportedLayerCounts = unsupportedLayerCounts;
         ExtrusionLayers = extrusionLayers ?? [];
+        CircleLayers = circleLayers ?? [];
         List<double> stops = [];
         foreach (VectorIconStyleLayer layer in layers)
         {
@@ -1914,7 +1925,7 @@ internal sealed partial class VectorStyle
     internal int LayerCount =>
         IconLayers.Length + TextLayers.Length + LineLayers.Length +
         FillLayers.Length + BackgroundLayers.Length + (Relief is null ? 0 : 1) +
-        (RoadDetails is null ? 0 : 1) + ExtrusionLayers.Length;
+        (RoadDetails is null ? 0 : 1) + ExtrusionLayers.Length + CircleLayers.Length;
 
     internal int UnsupportedLayerCount =>
         _unsupportedLayerCounts.Sum();
@@ -1963,6 +1974,7 @@ internal sealed partial class VectorStyle
         List<VectorTextStyleLayer> parsedText = [];
         List<VectorLineStyleLayer> parsedLines = [];
         List<VectorFillStyleLayer> parsedFills = [];
+        List<VectorCircleStyleLayer> parsedCircles = [];
         List<VectorExtrusionStyleLayer>? parsedExtrusions = null;
         List<VectorBackgroundStyleLayer> parsedBackgrounds = [];
         HashSet<string>? baseVectorSources = GetVectorSources(
@@ -2026,6 +2038,21 @@ internal sealed partial class VectorStyle
                     unsupportedLayerCounts[(int)result]++;
                 else
                     (parsedExtrusions ??= []).Add(extrusion!);
+                continue;
+            }
+            if (layerType == "circle")
+            {
+                var result = TryParseCircleLayer(layer, baseVectorSources, layerCount - 1, out var circle);
+                if (result == VectorStyleLayerParseResult.InvalidDefinition)
+                    throw new InvalidDataException("The vector style contains an invalid circle layer.");
+                if (result != VectorStyleLayerParseResult.Parsed)
+                    unsupportedLayerCounts[(int)result]++;
+                else
+                {
+                    if (parsedCircles.Count >= MaximumSymbolLayers)
+                        throw new InvalidDataException("The vector style contains too many circle layers.");
+                    parsedCircles.Add(circle!);
+                }
                 continue;
             }
             if (layerType == "fill")
@@ -2152,7 +2179,8 @@ internal sealed partial class VectorStyle
             parsedFills.ToArray(),
             parsedBackgrounds.ToArray(),
             unsupportedLayerCounts,
-            parsedExtrusions?.ToArray())
+            parsedExtrusions?.ToArray(),
+            parsedCircles.ToArray())
         {
             Relief = relief,
             RoadDetails = roadDetails,

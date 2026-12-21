@@ -57,6 +57,11 @@ public sealed class VectorTileBuilder
 
     /// <summary>Adds a point with an optional original record key for on-demand queries.</summary>
     public void AddPoint(string sourceLayer, BasicGeoposition position, TileFeatureId? featureId)
+        => AddPoint(sourceLayer, position, [], featureId);
+
+    /// <summary>Adds a point with rendering attributes and an optional original record key.</summary>
+    public void AddPoint(string sourceLayer, BasicGeoposition position,
+        ReadOnlySpan<KeyValuePair<string, string>> properties, TileFeatureId? featureId)
     {
         Validate(sourceLayer);
         var point = Project(position);
@@ -65,7 +70,9 @@ public sealed class VectorTileBuilder
             return;
         Reserve(1);
         if (GetKey(sourceLayer, featureId) is { } id)
-            _features.Add(new KeyedVectorTileFeature(sourceLayer, VectorTileGeometryType.Point, [point], [], [], [], id));
+            _features.Add(new KeyedVectorTileFeature(sourceLayer, VectorTileGeometryType.Point, [point], CopyProperties(properties), [], [], id));
+        else if (!properties.IsEmpty)
+            _features.Add(new VectorTileFeature(sourceLayer, VectorTileGeometryType.Point, [point], CopyProperties(properties), [], []));
         else
             GetParts(_points, sourceLayer).Add(point);
     }
@@ -78,6 +85,11 @@ public sealed class VectorTileBuilder
     /// <summary>Adds a polygon with an optional original record key for on-demand queries.</summary>
     public void AddPolygon(string sourceLayer, ReadOnlySpan<ReadOnlyMemory<BasicGeoposition>> rings,
         TileFeatureId? featureId)
+        => AddPolygon(sourceLayer, rings, [], featureId);
+
+    /// <summary>Adds a polygon with rendering attributes and an optional original record key.</summary>
+    public void AddPolygon(string sourceLayer, ReadOnlySpan<ReadOnlyMemory<BasicGeoposition>> rings,
+        ReadOnlySpan<KeyValuePair<string, string>> properties, TileFeatureId? featureId)
     {
         Validate(sourceLayer);
         if (rings.IsEmpty)
@@ -109,10 +121,12 @@ public sealed class VectorTileBuilder
         int start = polygons.Count;
         VectorTileDecoder.AddCompletedPolygon(polygons, projected,
             ref _tessellator, ref _trianglePoints);
-        if (polygons.Count > start && GetKey(sourceLayer, featureId) is { } id)
+        if (polygons.Count > start && (!properties.IsEmpty || featureId is not null && _featureSource is not null))
         {
-            _features.Add(new KeyedVectorTileFeature(sourceLayer, VectorTileGeometryType.Polygon,
-                [], [], [], [polygons[start]], id));
+            var attributes = CopyProperties(properties);
+            _features.Add(GetKey(sourceLayer, featureId) is { } id
+                ? new KeyedVectorTileFeature(sourceLayer, VectorTileGeometryType.Polygon, [], attributes, [], [polygons[start]], id)
+                : new VectorTileFeature(sourceLayer, VectorTileGeometryType.Polygon, [], attributes, [], [polygons[start]]));
             polygons.RemoveAt(start);
         }
     }
@@ -159,6 +173,18 @@ public sealed class VectorTileBuilder
             !_lines.TryGetValue(sourceLayer, out lines) || lines.Count == start)
             return;
 
+        var attributes = CopyProperties(properties);
+        var parts = new VectorTileLine[lines.Count - start];
+        lines.CopyTo(start, parts, 0, parts.Length);
+        lines.RemoveRange(start, parts.Length);
+        var kind = parts.Length == 1 ? VectorTileGeometryType.LineString : VectorTileGeometryType.MultiLineString;
+        _features.Add(GetKey(sourceLayer, featureId) is { } id
+            ? new KeyedVectorTileFeature(sourceLayer, kind, [], attributes, parts, [], id)
+            : new VectorTileFeature(sourceLayer, kind, [], attributes, parts, []));
+    }
+
+    private static VectorTileProperty[] CopyProperties(ReadOnlySpan<KeyValuePair<string, string>> properties)
+    {
         VectorTileProperty[] attributes = properties.IsEmpty ? [] : new VectorTileProperty[properties.Length];
         for (int i = 0; i < properties.Length; i++)
         {
@@ -167,13 +193,7 @@ public sealed class VectorTileBuilder
             ArgumentNullException.ThrowIfNull(value);
             attributes[i] = new(key, VectorTileValue.FromString(value));
         }
-        var parts = new VectorTileLine[lines.Count - start];
-        lines.CopyTo(start, parts, 0, parts.Length);
-        lines.RemoveRange(start, parts.Length);
-        var kind = parts.Length == 1 ? VectorTileGeometryType.LineString : VectorTileGeometryType.MultiLineString;
-        _features.Add(GetKey(sourceLayer, featureId) is { } id
-            ? new KeyedVectorTileFeature(sourceLayer, kind, [], attributes, parts, [], id)
-            : new VectorTileFeature(sourceLayer, kind, [], attributes, parts, []));
+        return attributes;
     }
 
     private void Flush(string sourceLayer)

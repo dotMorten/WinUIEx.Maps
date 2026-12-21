@@ -491,7 +491,7 @@ internal sealed partial class MapRenderer
         {
             int components = symbol.ComponentCount;
             renderResult.CandidateCount +=
-                symbol.Kind == VectorSymbolKind.Icon ? 1 : 0;
+                symbol.Kind != VectorSymbolKind.Text ? 1 : 0;
             renderResult.LineSymbolCandidateCount +=
                 symbol.LinePoints is not null ? components : 0;
             renderResult.PatternLineCandidateCount +=
@@ -592,14 +592,14 @@ internal sealed partial class MapRenderer
         for (int index = 0; index < placements.Length; index++)
         {
             VectorSymbolPlacement placement = placements[index];
-            if (placement.SymbolGroupId < 0)
+            if (placement.SymbolGroupId < 0 || placement.Kind == VectorSymbolKind.Circle)
             {
                 continue;
             }
             (long SymbolGroupId, int PlacementIndex) symbolKey =
                 (placement.SymbolGroupId, placement.PlacementIndex);
             int component = splitGroups.Contains(symbolKey)
-                ? (placement.Kind == VectorSymbolKind.Icon ? 1 : 2)
+                ? (placement.Kind != VectorSymbolKind.Text ? 1 : 2)
                 : 0;
             (long SymbolGroupId, int PlacementIndex, int Component) key =
                 (placement.SymbolGroupId, placement.PlacementIndex, component);
@@ -760,7 +760,9 @@ internal sealed partial class MapRenderer
         for (int index = 0; index < placementArray.Length; index++)
         {
             VectorSymbolPlacement placement = placementArray[index];
-            instances[index] = CreateIconInstance(
+            instances[index] = placement.Kind == VectorSymbolKind.Circle
+                ? CreateCircleInstance(placement, Viewport.Width, Viewport.Height)
+                : CreateIconInstance(
                 placement.Left,
                 placement.Top,
                 placement.Width,
@@ -888,6 +890,13 @@ internal sealed partial class MapRenderer
                     (float)batch.Paint.HaloOffset,
                     (float)batch.Paint.HaloBlur,
                     haloPass ? 1 : 0))
+            : batch.IconPaint.Circle is { } circle
+            ? new TileConstants(
+                new Vector4(1, 1, 0, 0), circle.Color, circle.StrokeColor,
+                new Vector4((float)batch.Opacity,
+                    (float)(circle.Radius / circle.Diameter),
+                    (float)((circle.Radius + circle.StrokeWidth) / circle.Diameter),
+                    -1 - (float)(circle.Blur * circle.Radius / circle.Diameter)))
             : new TileConstants(
                 new Vector4(1, 1, 0, 0),
                 batch.IconPaint.Color,
@@ -900,7 +909,7 @@ internal sealed partial class MapRenderer
         UpdateSubresource(context, _constantBufferPointer, &layerConstants);
         SetPixelShader(
             context,
-            batch.Kind == VectorSymbolKind.Text
+            batch.Kind is VectorSymbolKind.Text or VectorSymbolKind.Circle
                 ? _glyphPixelShaderPointer
                 : _iconPixelShaderPointer,
             texture.ViewPointer,
@@ -972,6 +981,15 @@ internal sealed partial class MapRenderer
                 long groupId = symbol.SymbolGroupId >= 0
                     ? symbol.SymbolGroupId
                     : symbol.LabelId;
+                if (symbol.Kind == VectorSymbolKind.Circle)
+                {
+                    var circle = PrepareProjectedCircle(symbol, tile, viewportWidth, viewportHeight,
+                        heading, pitch, out double x, out double y, out var perspective);
+                    if (AddProjectedPointSymbolAtAnchor(circle, viewportWidth, viewportHeight, x, y,
+                        projected, perspective))
+                        visiblePointGroups.Add((groupId, symbol.StyleLayerOrder));
+                    continue;
+                }
                 if (groupId != projectedGroupId ||
                     symbol.X != projectedX ||
                     symbol.Y != projectedY)
@@ -1175,7 +1193,8 @@ internal sealed partial class MapRenderer
         double viewportHeight,
         double x,
         double y,
-        List<VectorSymbolPlacement> projected)
+        List<VectorSymbolPlacement> projected,
+        Vector3 circlePerspective = default)
     {
         double left = x - (symbol.Width / 2) + symbol.OffsetX;
         double top = y - (symbol.Height / 2) + symbol.OffsetY;
@@ -1199,7 +1218,8 @@ internal sealed partial class MapRenderer
             Optional: symbol.Optional,
             CollisionPadding: symbol.CollisionPadding,
             AvoidEdges: symbol.AvoidEdges,
-            Run: symbol.Glyphs is null ? default : new(symbol.Glyphs, symbol.GlyphScale, x, y));
+            Run: symbol.Glyphs is null ? default : new(symbol.Glyphs, symbol.GlyphScale, x, y),
+            CirclePerspective: circlePerspective);
         bool visible = IntersectsVectorSymbolCollisionArea(placement, viewportWidth, viewportHeight);
         if (visible && symbol.Glyphs is { } glyphs)
         {
@@ -1671,6 +1691,14 @@ internal sealed partial class MapRenderer
             (halfWidth * sine) + (halfHeight * cosine);
         double centerX = placement.Left + halfWidth;
         double centerY = placement.Top + halfHeight;
+        var p = placement.CirclePerspective;
+        if (p.Z > 0)
+        {
+            // A quad spanning the camera plane is clipped by the GPU, not by its projected corners.
+            double denominator = Math.Max(1e-7, 1 - p.Z / 2);
+            boundsHalfWidth = (halfWidth + Math.Abs(p.X) / 2) / denominator;
+            boundsHalfHeight = Math.Abs(halfHeight + p.Y / 2) / denominator;
+        }
         left = centerX - boundsHalfWidth;
         top = centerY - boundsHalfHeight;
         right = centerX + boundsHalfWidth;
@@ -2287,6 +2315,7 @@ internal sealed partial class MapRenderer
                 // Text layouts are shared with and charged to the per-layer cache.
                 _symbolBytes = _resolved.Symbols.Length == 0 ? 0 :
                     24 + SymbolPayloadBytes + (long)_resolved.IconCount * VectorSymbolLayout.EstimatedBytes;
+                _symbolBytes += (long)_resolved.CirclePaintCount * VectorCirclePaint.EstimatedBytes;
                 _symbolProjection = null;
                 _resolvedZoom = zoom;
                 _resolvedTextScaleFactor = textScaleFactor;

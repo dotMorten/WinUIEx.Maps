@@ -102,7 +102,7 @@ PixelInput main(VertexInput input)
             local.y * input.Transform.z + input.Offset.x,
         local.x * input.Transform.y +
             local.y * input.Transform.w + input.Offset.y,
-        0.0f, 1.0f);
+        0.0f, 1.0f - local.y * input.Offset.w);
     output.TexCoord = input.TexCoord;
     output.TextureIndex = (uint)input.Offset.z;
     return output;
@@ -164,6 +164,18 @@ struct PixelInput
 
 float4 main(PixelInput input) : SV_TARGET
 {
+    if (Opacity.w < 0)
+    {
+        float distance = length(input.TexCoord - 0.5f);
+        float smoothing = max(0.5f * fwidth(distance), -Opacity.w - 1.0f);
+        smoothing = max(smoothing, 0.000001f);
+        float fillCoverage = Opacity.y > 0 ? 1.0f - smoothstep(
+            Opacity.y - smoothing, Opacity.y + smoothing, distance) : 0;
+        float outerCoverage = 1.0f - smoothstep(
+            Opacity.z - smoothing, Opacity.z + smoothing, distance);
+        return (Rotation * fillCoverage +
+            Pitch * max(outerCoverage - fillCoverage, 0.0f)) * Opacity.x;
+    }
     float distance = GlyphTexture.Sample(GlyphSampler, input.TexCoord).r;
     // fwidth spans a whole pixel; smoothstep takes the half-width on either side.
     float smoothing = max(0.5f * fwidth(distance), 1.0f / 64.0f);

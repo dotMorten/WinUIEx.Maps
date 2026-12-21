@@ -8,6 +8,58 @@ namespace WinUIEx.Maps.Tests;
 public sealed class SymbolIdentifyTests
 {
     [TestMethod]
+    public void CirclePickingUsesAnalyticCoverageIncludingTransparentCenters()
+    {
+        var feature = Feature("poi");
+        var paint = new VectorCirclePaint(Vector4.Zero, Vector4.One, 8, 2, 0, 0, 0, 0, true, false, true);
+        VectorSymbolPlacement circle = new(0, 1, 22, 22, paint.Diameter, paint.Diameter,
+            VectorSymbolKind.Circle, IconPaint: new(paint.Color, false, paint));
+        var source = new MapRenderer.SymbolIdentifySource(new(64, 64, 1, 1));
+        source.Add(feature, circle, new(1, 1, [255, 255, 255, 255], 1, 1), false);
+        Assert.IsNull(Top(source, 33, 33));
+        Assert.AreSame(feature, Top(source, 42, 33));
+        Assert.IsNull(Top(source, 23, 23));
+        Assert.IsNull(Top(source, 44, 33));
+    }
+
+    [TestMethod]
+    public void MapAlignedCirclePickingFollowsOffCenterPerspective()
+    {
+        var feature = Feature("poi");
+        var paint = new VectorCirclePaint(Vector4.One, Vector4.Zero, 32, 0, 0, 0, 4, -3, false, true, true);
+        VectorTileSymbol circle = new(0, 0.625, 0.875, 1, paint.Diameter, paint.Diameter, 0, 0,
+            VectorSymbolKind.Circle, IconPaint: new(paint.Color, false, paint), SymbolGroupId: 1);
+        VisibleTile tile = new(new TileId(2, 1, 1), 1, 0, 0, 256);
+        var placements = MapRenderer.ProjectVectorSymbols((VectorTileSymbol[])[circle], tile, 256, 256, 0, 60);
+        long next = 0;
+        MapRenderer.AssignSymbolCollisionGroups(placements, ref next);
+        var placement = Assert.ContainsSingle(placements);
+        Assert.AreEqual(-1L, placement.CollisionGroup);
+        var source = new MapRenderer.SymbolIdentifySource(new(256, 256, 1, 1));
+        source.Add(feature, placement, new(1, 1, [255, 255, 255, 255], 1, 1), false);
+        MapCamera.TransformViewportOffset(32, 96 + 29, 0, 60, 256, out double x, out double y);
+        Assert.AreSame(feature, Top(source, 132 + x, 125 + y));
+        MapCamera.TransformViewportOffset(32, 96 - 37, 0, 60, 256, out x, out y);
+        Assert.IsNull(Top(source, 132 + x, 125 + y));
+    }
+
+    [TestMethod]
+    public void CircleProjectionHonorsViewportTranslationAndMapPitchAlignment()
+    {
+        var paint = new VectorCirclePaint(Vector4.One, Vector4.Zero, 8, 0, 0, 0, 2, 3, false, true, false);
+        VectorTileSymbol circle = new(0, 0.5, 0.5, 1, paint.Diameter, paint.Diameter, 0, 0,
+            VectorSymbolKind.Circle, IconPaint: new(paint.Color, false, paint));
+        VisibleTile tile = new(new TileId(2, 1, 1), 1, 0, 0, 256);
+        VectorTileSymbol[] symbols = [circle];
+        var placement = Assert.ContainsSingle(MapRenderer.ProjectVectorSymbols(symbols, tile, 256, 256, 90, 60));
+        Assert.AreEqual(paint.Diameter, placement.Width, 0.000001);
+        Assert.AreEqual(paint.Diameter / 2, placement.Height, 0.000001);
+        Assert.AreEqual(130 - paint.Diameter / 2, placement.Left, 0.000001);
+        Assert.AreEqual(131 - paint.Diameter / 4, placement.Top, 0.000001);
+        Assert.AreEqual(VectorSymbolKind.Circle, placement.Kind);
+    }
+
+    [TestMethod]
     public void ProjectionAndTextureBatchingKeepFeatureIdentityForCoincidentSymbols()
     {
         VectorTileFeature first = Feature("poi"), second = Feature("poi");

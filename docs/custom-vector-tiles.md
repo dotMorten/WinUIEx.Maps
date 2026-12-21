@@ -60,7 +60,7 @@ Relative sprite and glyph URLs resolve from the style URL. Keep all resources re
 from the application and use provider-authorized origins.
 
 WinUIEx.Maps intentionally implements a subset of the Style Specification. It supports the
-background, fill, fill-extrusion, line, and symbol behavior used by its renderer, including many
+background, circle, fill, fill-extrusion, line, and symbol behavior used by its renderer, including many
 expressions (including numeric `+` and `*`), legacy stop functions, text and icon tokens,
 sprites, glyphs, collision, line
 decorations, and common advanced line and symbol properties. Unsupported layer types,
@@ -273,7 +273,8 @@ Map.Layers.Add(new TileDiagonalsLayer { TileSize = 256, MaxSourceZoom = 16 });
 For real data, use `request.Bounds` (west, south, east, north in degrees) to query a
 spatial index. `request.Resolution` is projected meters per pixel. Pass geographic
 coordinates to `AddPoint`, `AddLine`, or `AddPolygon`. Add multipart lines separately;
-`AddLine` also accepts string attributes for styling and labels. For each polygon,
+all three methods accept string attributes for styling and labels. Pass `null` for
+the feature key when on-demand record lookup isn't needed. For each polygon,
 pass the exterior ring first, then its holes. Add separate exteriors with separate
 calls. The map finishes the builder when the handler returns.
 

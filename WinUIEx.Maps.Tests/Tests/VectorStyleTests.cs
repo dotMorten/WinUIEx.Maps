@@ -12,6 +12,114 @@ public sealed class VectorStyleTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    public async Task CirclesResolveNativePaintAndZoomWithoutGlyphsOrSprites()
+    {
+        const string style = """
+            {"version":8,"layers":[{"type":"circle","source-layer":"poi",
+              "layout":{"circle-sort-key":3},
+              "paint":{"circle-radius":["interpolate",["linear"],["zoom"],0,5,10,15],
+                "circle-color":"#ff0000","circle-opacity":0.5,
+                "circle-stroke-width":3,"circle-stroke-color":"#ffffff","circle-stroke-opacity":0.25}}]}
+            """;
+        var assets = CreateAssets(style, "{}", PixelBytes(0), 1, 1);
+        var features = CreateFeatures();
+        var parsed = VectorStyle.ParseCustom(Encoding.UTF8.GetBytes(style));
+        Assert.AreEqual(1, parsed.LayerCount);
+        Assert.IsEmpty(parsed.TextLayers);
+        Assert.IsEmpty(parsed.IconLayers);
+        Assert.AreEqual(0, parsed.UnsupportedLayerCount);
+        var texture = Assert.ContainsSingle(await assets.PrepareTexturesAsync(features, 8, CancellationToken.None));
+        Assert.AreEqual(1u, texture.Width);
+        var symbol = Assert.ContainsSingle(assets.ResolveSymbols(features, 8).Symbols);
+        Assert.AreEqual(VectorSymbolKind.Circle, symbol.Kind);
+        Assert.AreEqual(texture.TextureId, symbol.TextureId);
+        Assert.AreEqual(0.25, symbol.X);
+        Assert.AreEqual(0.5, symbol.Y);
+        Assert.IsTrue(symbol.AllowOverlap);
+        Assert.IsTrue(symbol.IgnorePlacement);
+        var paint = symbol.IconPaint.Circle!;
+        Assert.AreEqual(13, paint.Radius);
+        Assert.AreEqual(3, paint.StrokeWidth);
+        Assert.AreEqual(new Vector4(0.5f, 0, 0, 0.5f), paint.Color);
+        Assert.AreEqual(new Vector4(0.25f), paint.StrokeColor);
+        Assert.AreEqual(3, symbol.SortKey);
+        Assert.IsFalse(assets.CanReuseSymbols(8, 8.5));
+        Assert.AreEqual(13.5, Assert.ContainsSingle(assets.ResolveSymbols(features, 8.5).Symbols).IconPaint.Circle!.Radius);
+    }
+
+    [TestMethod]
+    public void CircleFiltersVisibilityAndInvalidPaintControlResolution()
+    {
+        var assets = CreateAssets("""
+            {"version":8,"layers":[{"type":"circle","source-layer":"poi","minzoom":5,"maxzoom":9,
+              "filter":["==",["get","rank"],1],
+              "paint":{"circle-radius":["get","radius"],"circle-opacity":["get","alpha"]}}]}
+            """, "{}", PixelBytes(0), 1, 1);
+        var valid = CreateFeatures(new("rank", VectorTileValue.FromUInt(1)),
+            new("radius", VectorTileValue.FromUInt(7)), new("alpha", VectorTileValue.FromDouble(1)));
+        Assert.IsEmpty(assets.ResolveSymbols(valid, 4).Symbols);
+        Assert.ContainsSingle(assets.ResolveSymbols(valid, 5).Symbols);
+        Assert.IsEmpty(assets.ResolveSymbols(valid, 9).Symbols);
+        Assert.IsEmpty(assets.ResolveSymbols(CreateFeatures(new VectorTileProperty("rank", VectorTileValue.FromUInt(2))), 5).Symbols);
+        var invalid = assets.ResolveSymbols(CreateFeatures(new("rank", VectorTileValue.FromUInt(1)),
+            new("radius", VectorTileValue.FromUInt(7)), new("alpha", VectorTileValue.FromString("invalid"))), 5);
+        Assert.IsEmpty(invalid.Symbols);
+        Assert.AreEqual(1, invalid.EvaluationFailureCount);
+    }
+
+    [TestMethod]
+    public void CircleAnchorsBelongToExactlyOneTileAndKeepOriginalPointIndices()
+    {
+        var assets = CreateAssets("""
+            {"version":8,"layers":[{"type":"circle","source-layer":"poi"}]}
+            """, "{}", PixelBytes(0), 1, 1);
+        var feature = new VectorTileFeature("poi", VectorTileGeometryType.Point,
+            [new(-0.01, 0.5), new(1, 0.5), new(0.5, 1), new(0.5, -0.01), new(0, 0)], [], [], []);
+        var symbol = Assert.ContainsSingle(assets.ResolveSymbols(new([feature]), 8).Symbols);
+        Assert.AreEqual(0, symbol.X);
+        Assert.AreEqual(0, symbol.Y);
+        Assert.AreEqual(VectorStyleAssets.CreateSymbolGroupId(0, feature, 4), symbol.SymbolGroupId);
+    }
+
+    [TestMethod]
+    public void InvisibleStrokeOnlyCircleDoesNotSuppressAnnotationPicking()
+    {
+        var assets = CreateAssets("""
+            {"version":8,"layers":[{"type":"circle","source-layer":"poi",
+              "paint":{"circle-radius":0,"circle-stroke-width":4,"circle-stroke-opacity":0}}]}
+            """, "{}", PixelBytes(0), 1, 1);
+        Assert.IsEmpty(assets.ResolveSymbols(CreateFeatures(), 8).Symbols);
+    }
+
+    [TestMethod]
+    public void CirclesSupportMultiplePointsAndReportCompatibility()
+    {
+        const string style = """
+            {"version":8,"layers":[{"type":"circle","source-layer":"poi",
+              "layout":{"visibility":"visible","circle-sort-key":0},
+              "paint":{"circle-radius":8,"circle-blur":0.2,"circle-translate":[2,3],
+                "circle-translate-anchor":"viewport","circle-pitch-scale":"viewport",
+                "circle-pitch-alignment":"map","circle-stroke-opacity":0.5}}]}
+            """;
+        var assets = CreateAssets(style, "{}", PixelBytes(0), 1, 1);
+        var features = new VectorTileFeatureCollection([
+            new VectorTileFeature("poi", VectorTileGeometryType.Point,
+                [new(0.25, 0.5), new(0.5, 0.75)], [], [], [])]);
+        var result = assets.ResolveSymbols(features, 8);
+        Assert.HasCount(2, result.Symbols);
+        Assert.AreEqual(1, result.CirclePaintCount);
+        Assert.AreNotEqual(result.Symbols[0].SymbolGroupId, result.Symbols[1].SymbolGroupId);
+        Assert.IsEmpty(VectorStyleCompatibility.Analyze(Encoding.UTF8.GetBytes(style)));
+        var paint = result.Symbols[0].IconPaint.Circle!;
+        Assert.AreEqual(0.2, paint.Blur);
+        Assert.AreEqual(2, paint.TranslateX);
+        Assert.AreEqual(3, paint.TranslateY);
+        Assert.IsFalse(paint.TranslateWithMap);
+        Assert.IsFalse(paint.ScaleWithMap);
+        Assert.IsTrue(paint.AlignWithMap);
+    }
+
+    [TestMethod]
     public async Task RealisticExpressionsResolveExactCroppedSpriteAndPlacement()
     {
         VectorStyleAssets assets = CreateAssets(
@@ -2750,10 +2858,6 @@ public sealed class VectorStyleTests
         Assert.AreSequenceEqual(
             new[]
             {
-                new VectorStyleCompatibilityIssue(
-                    VectorStyleCompatibilityIssueKind.UnsupportedLayerType,
-                    "circle",
-                    1),
                 new VectorStyleCompatibilityIssue(
                     VectorStyleCompatibilityIssueKind.UnsupportedLayerType,
                     "other",

@@ -100,7 +100,9 @@ internal sealed partial class MapRenderer
         foreach (ref readonly var placement in CollectionsMarshal.AsSpan(placements))
         {
             token.ThrowIfCancellationRequested();
-            if (placement.Kind != VectorSymbolKind.Icon || placement.Opacity * placement.IconPaint.Color.W <= 0 ||
+            if (placement.Kind == VectorSymbolKind.Text ||
+                placement.Opacity * (placement.IconPaint.Circle is { } circle
+                    ? Math.Max(circle.Color.W, circle.StrokeColor.W) : placement.IconPaint.Color.W) <= 0 ||
                 placement.Width <= 0 || placement.Height <= 0 || !textures.ContainsKey(placement.TextureId) ||
                 Owner(placement.SymbolGroupId) is not { } feature)
                 continue;
@@ -225,11 +227,12 @@ internal sealed partial class MapRenderer
         internal void Add(VectorTileFeature feature, VectorSymbolPlacement placement, MapIconPixelData pixels, bool halo)
         {
             var paint = placement.Paint;
+            var circle = placement.IconPaint.Circle;
             float opacity = (float)placement.Opacity;
             bool text = placement.Kind == VectorSymbolKind.Text;
-            float alpha = (text ? paint.Color.W : placement.IconPaint.Color.W) * opacity;
-            float haloAlpha = halo ? paint.HaloColor.W * opacity : 0;
-            if ((halo ? haloAlpha : alpha) <= 0)
+            float alpha = (circle?.Color.W ?? (text ? paint.Color.W : placement.IconPaint.Color.W)) * opacity;
+            float haloAlpha = circle is not null ? circle.StrokeColor.W * opacity : halo ? paint.HaloColor.W * opacity : 0;
+            if ((circle is not null ? Math.Max(alpha, haloAlpha) : halo ? haloAlpha : alpha) <= 0)
                 return;
 
             // Match CreateIconInstance's float conversion before undoing IconVertex and the viewport.
@@ -243,15 +246,18 @@ internal sealed partial class MapRenderer
             Vector4 offset = new(
                 (float)((2 * placement.Left + placement.Width) / width - 1),
                 (float)(1 - (2 * placement.Top + placement.Height) / height), 0, 0);
+            if (circle is not null)
+                (transform, offset) = CreateCircleInstance(placement, width, height);
             float halfWidth = (float)(surface.LogicalWidth * surface.ScaleX) / 2;
             float halfHeight = (float)(surface.LogicalHeight * surface.ScaleY) / 2;
             Vector2 center = new((1 + offset.X) * halfWidth, (1 - offset.Y) * halfHeight);
             Vector2 horizontal = new(transform.X * halfWidth, -transform.Y * halfHeight);
-            Vector2 vertical = new(transform.Z * halfWidth, -transform.W * halfHeight);
+            Vector2 vertical = new((transform.Z + offset.X * offset.W) * halfWidth,
+                -(transform.W + offset.Y * offset.W) * halfHeight);
             float det = horizontal.X * vertical.Y - horizontal.Y * vertical.X;
             if (!float.IsFinite(det) || det == 0)
                 return;
-            Vector2 extent = (Vector2.Abs(horizontal) + Vector2.Abs(vertical)) * 0.5f;
+            Vector2 extent = (Vector2.Abs(horizontal) + Vector2.Abs(vertical)) / Math.Max(1e-7f, 2 - offset.W);
             Vector2 min = Vector2.Max(center - extent, Vector2.Zero);
             Vector2 max = Vector2.Min(center + extent, new(surface.PixelWidth, surface.PixelHeight));
             if (min.X >= max.X || min.Y >= max.Y)
@@ -261,7 +267,7 @@ internal sealed partial class MapRenderer
             _entries.Add(new(feature, pixels, center,
                 new Vector2(vertical.Y, -horizontal.Y) / det,
                 new Vector2(-vertical.X, horizontal.X) / det,
-                text, alpha, haloAlpha, (float)paint.HaloOffset, (float)paint.HaloBlur));
+                text, alpha, haloAlpha, (float)paint.HaloOffset, (float)paint.HaloBlur, circle, offset.W));
             for (int row = (int)min.Y / CellSize; row * CellSize < max.Y; row++)
             {
                 for (int col = (int)min.X / CellSize; col * CellSize < max.X; col++)
@@ -288,8 +294,16 @@ internal sealed partial class MapRenderer
 
         private readonly record struct Entry(VectorTileFeature Feature, MapIconPixelData Pixels,
             Vector2 Center, Vector2 Dx, Vector2 Dy, bool Text, float Alpha, float HaloAlpha,
-            float HaloOffset, float HaloBlur)
+            float HaloOffset, float HaloBlur, VectorCirclePaint? Circle, float Perspective)
         {
+            private Vector2 ProjectUv(Vector2 uv)
+            {
+                if (Perspective == 0)
+                    return uv;
+                var local = uv - new Vector2(0.5f);
+                return new Vector2(0.5f) + local / Math.Max(1e-7f, 1 + Perspective * local.Y);
+            }
+
             internal bool Painted(int x, int y, int samples)
             {
                 Vector2 delta = new Vector2(x + 0.5f, y + 0.5f) - Center;
@@ -298,12 +312,26 @@ internal sealed partial class MapRenderer
                 {
                     // Standard 4x coverage locations; the pixel shader still samples at center.
                     Vector2 a = (Dx + 3 * Dy) / 8, b = (3 * Dx - Dy) / 8;
-                    if (!Inside(uv - a) && !Inside(uv + a) && !Inside(uv - b) && !Inside(uv + b))
+                    if (!Inside(ProjectUv(uv - a)) && !Inside(ProjectUv(uv + a)) &&
+                        !Inside(ProjectUv(uv - b)) && !Inside(ProjectUv(uv + b)))
                         return false;
                 }
-                else if (!Inside(uv))
+                else if (!Inside(ProjectUv(uv)))
                     return false;
 
+                if (Circle is { } circle)
+                {
+                    float d = Vector2.Distance(ProjectUv(uv), new Vector2(0.5f));
+                    float ddx = Vector2.Distance(ProjectUv(uv + ((x & 1) == 0 ? Dx : -Dx)), new Vector2(0.5f)) - d;
+                    float ddy = Vector2.Distance(ProjectUv(uv + ((y & 1) == 0 ? Dy : -Dy)), new Vector2(0.5f)) - d;
+                    float width = Math.Max(0.000001f, Math.Max(
+                        (Math.Abs(ddx) + Math.Abs(ddy)) * 0.5f,
+                        (float)(circle.Blur * circle.Radius / circle.Diameter)));
+                    float inner = circle.Radius <= 0 ? 0 :
+                        1 - Coverage(d, (float)(circle.Radius / circle.Diameter), width);
+                    float outer = 1 - Coverage(d, (float)((circle.Radius + circle.StrokeWidth) / circle.Diameter), width);
+                    return inner * Alpha + Math.Max(outer - inner, 0) * HaloAlpha > 0;
+                }
                 if (!Text)
                     return Sample(uv, 3) * Alpha > 0;
 

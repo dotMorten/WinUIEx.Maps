@@ -112,7 +112,8 @@ internal sealed record VectorSymbolLayout(
     double Opacity = 1,
     bool ContinuousLinePlacement = false,
     double Rotation = 0,
-    VectorIconPaint IconPaint = default,
+    bool IsTinted = false,
+    VectorCirclePaint? Circle = null,
     long SymbolGroupId = -1,
     double SortKey = 0,
     bool AllowOverlap = false,
@@ -171,8 +172,9 @@ internal readonly record struct VectorTileSymbol(
         Vector4 TextFitPadding = default, double CollisionPadding = 2,
         bool AvoidEdges = false, bool KeepUpright = true, double MaximumAngle = Math.PI / 4,
         VectorSpriteContent? IconContent = null, bool IsClosedLine = false)
-        : this(new VectorSymbolLayout(StyleLayerOrder, X, Y, Kind, Paint.Color, Paint.HaloColor,
-            LinePoints, LineSpacing, Opacity, ContinuousLinePlacement, Rotation, IconPaint,
+        : this(new VectorSymbolLayout(StyleLayerOrder, X, Y, Kind,
+            Kind == VectorSymbolKind.Text ? Paint.Color : IconPaint.Color, Paint.HaloColor,
+            LinePoints, LineSpacing, Opacity, ContinuousLinePlacement, Rotation, IconPaint.IsTinted, IconPaint.Circle,
             SymbolGroupId, SortKey, AllowOverlap, IgnorePlacement, Optional, TextFit,
             ViewportAligned, TextFitPadding, CollisionPadding, AvoidEdges, KeepUpright,
             MaximumAngle, IconContent, IsClosedLine),
@@ -184,13 +186,15 @@ internal readonly record struct VectorTileSymbol(
     internal double X => Layout.X;
     internal double Y => Layout.Y;
     internal VectorSymbolKind Kind => Layout.Kind;
-    internal VectorTextPaint Paint => new(Layout.Color, Layout.HaloColor, HaloOffset, HaloBlur);
+    internal VectorTextPaint Paint => Kind == VectorSymbolKind.Text
+        ? new(Layout.Color, Layout.HaloColor, HaloOffset, HaloBlur) : default;
     internal VectorTilePoint[]? LinePoints => Layout.LinePoints;
     internal double LineSpacing => Layout.LineSpacing;
     internal double Opacity => Layout.Opacity;
     internal bool ContinuousLinePlacement => Layout.ContinuousLinePlacement;
     internal double Rotation => Layout.Rotation;
-    internal VectorIconPaint IconPaint => Layout.IconPaint;
+    internal VectorIconPaint IconPaint => Kind == VectorSymbolKind.Text
+        ? default : new(Layout.Color, Layout.IsTinted, Layout.Circle);
     internal long SymbolGroupId => Layout.SymbolGroupId;
     internal double SortKey => Layout.SortKey;
     internal bool AllowOverlap => Layout.AllowOverlap;
@@ -235,8 +239,27 @@ internal readonly record struct VectorSymbolPlacement(
     long CollisionFamily = -1,
     double CollisionPadding = 2,
     bool AvoidEdges = false,
-    ProjectedGlyphRun Run = default)
+    ProjectedGlyphRun Run = default,
+    Vector3 CirclePerspective = default)
 {
+    // Text and icon paints are mutually exclusive. Keep their shared color and flags inline
+    // so the placement buffers don't pay for two colors or nested struct padding.
+    private readonly Vector4 _color = Kind == VectorSymbolKind.Text ? Paint.Color : IconPaint.Color;
+    private readonly Vector4 _haloColor = Paint.HaloColor;
+    private readonly double _haloOffset = Paint.HaloOffset;
+    private readonly double _haloBlur = Paint.HaloBlur;
+    private readonly bool _isTinted = IconPaint.IsTinted;
+    private readonly VectorCirclePaint? _circle = IconPaint.Circle;
+
+    public VectorTextPaint Paint => Kind == VectorSymbolKind.Text
+        ? new(_color, _haloColor, _haloOffset, _haloBlur) : default;
+
+    public VectorIconPaint IconPaint
+    {
+        get => Kind == VectorSymbolKind.Text ? default : new(_color, _isTinted, _circle);
+        init => (_color, _isTinted, _circle) = (value.Color, value.IsTinted, value.Circle);
+    }
+
     internal int GlyphCount => Kind == VectorSymbolKind.Text ? Run.Glyphs?.Length ?? 1 : 0;
 }
 
@@ -260,7 +283,8 @@ internal sealed record VectorSymbolResolution(
     int UnavailableSpriteCount,
     int ResolvedGlyphCount = 0,
     int UnavailableGlyphCount = 0,
-    int IconCount = 0);
+    int IconCount = 0,
+    int CirclePaintCount = 0);
 
 /// <summary>
 /// Groups projected symbols sharing one sprite texture.
@@ -278,6 +302,7 @@ internal enum VectorSymbolKind
 {
     Icon,
     Text,
+    Circle,
 }
 
 internal readonly record struct VectorTextPaint(
@@ -288,7 +313,8 @@ internal readonly record struct VectorTextPaint(
 
 internal readonly record struct VectorIconPaint(
     Vector4 Color,
-    bool IsTinted)
+    bool IsTinted,
+    VectorCirclePaint? Circle = null)
 {
     internal static VectorIconPaint Default { get; } =
         new(Vector4.One, false);
