@@ -152,9 +152,9 @@ do not capture the layer.
 Use stable keys for the lifetime of outstanding hits; do not reuse an ordinal
 for a different record after replacing a file.
 
-The [GeoPackage provider](../MapSample/Providers/GeoPackageTileLayer.cs)
+The [GeoPackage provider](../Samples/MapSample/Providers/GeoPackageTileLayer.cs)
 uses parameterized `rowid IN (...)` batches per file and table. The
-[Shapefile provider](../MapSample/Providers/ShapefileTileLayer.cs) seeks to
+[Shapefile provider](../Samples/MapSample/Providers/ShapefileTileLayer.cs) seeks to
 the matching SHX and DBF records. Both bypass tile simplification and clipping.
 
 ## Keep pointer queries responsive
@@ -194,7 +194,7 @@ tile replacement or fades the reconstructed coverage can differ from the
 last displayed frame.
 
 Try **Interaction > Identify** in MapSample
-([XAML](../MapSample/Samples/Interaction/IdentifyPage.xaml),
-[code](../MapSample/Samples/Interaction/IdentifyPage.xaml.cs)). It displays
+([XAML](../Samples/MapSample/Samples/Interaction/IdentifyPage.xaml),
+[code](../Samples/MapSample/Samples/Interaction/IdentifyPage.xaml.cs)). It displays
 OpenStreetMap attributes included in OpenFreeMap tiles, not every tag in the
 OpenStreetMap database.

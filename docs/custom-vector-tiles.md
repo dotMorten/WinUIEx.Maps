@@ -165,7 +165,7 @@ Validation should include:
 - Provider-specific authentication and attribution rules.
 
 The sample application's
-[`ArcGISTileLayer`](../MapSample/Providers/ArcGISTileLayer.cs) demonstrates this pattern
+[`ArcGISTileLayer`](../Samples/MapSample/Providers/ArcGISTileLayer.cs) demonstrates this pattern
 for an ArcGIS Vector Tile Service. See the
 [ArcGIS Vector Tile Service REST documentation](https://developers.arcgis.com/rest/services-reference/enterprise/vector-tile-service/)
 for the provider contract.
@@ -186,7 +186,7 @@ when no Azure base map is wanted.
 ## 7. OpenStreetMap with 3D buildings
 
 The sample application's
-[`OpenStreetMapVectorTilesPage`](../MapSample/Samples/Maps/OpenStreetMapVectorTilesPage.xaml.cs)
+[`OpenStreetMapVectorTilesPage`](../Samples/MapSample/Samples/Maps/OpenStreetMapVectorTilesPage.xaml.cs)
 uses OpenStreetMap data served by [OpenFreeMap](https://openfreemap.org/), with the
 OpenMapTiles schema and Liberty style. It uses the same `TileLayer` infrastructure as the
 other custom vector examples and requires no Azure Maps token.
@@ -323,13 +323,13 @@ public sealed class LocalPngLayer(string root) : TileLayerBase
 - When your data or inline style changes, call the protected `InvalidateTiles()` on
   the UI thread to recapture the handler and style and invalidate cached tiles.
 
-See the sample [GeoPackage layer](../MapSample/Providers/GeoPackageTileLayer.cs)
-and [raster reader](../MapSample/Providers/GeoPackageRasterSource.cs) for SQLite
-sources. The [shapefile layer](../MapSample/Providers/ShapefileTileLayer.cs) uses
-[SBN/SBX for spatial queries and SHX for record offsets](../MapSample/Providers/ShapefileIndex.cs).
+See the sample [GeoPackage layer](../Samples/MapSample/Providers/GeoPackageTileLayer.cs)
+and [raster reader](../Samples/MapSample/Providers/GeoPackageRasterSource.cs) for SQLite
+sources. The [shapefile layer](../Samples/MapSample/Providers/ShapefileTileLayer.cs) uses
+[SBN/SBX for spatial queries and SHX for record offsets](../Samples/MapSample/Providers/ShapefileIndex.cs).
 
-For complete examples, see the [Shapefiles sample](../MapSample/Samples/Maps/ShapefilePage.xaml.cs)
-and the [Local Vector Data (GeoPackage) sample](../MapSample/Samples/Maps/UsgsTopoPage.xaml.cs).
+For complete examples, see the [Shapefiles sample](../Samples/MapSample/Samples/Maps/ShapefilePage.xaml.cs)
+and the [Local Vector Data (GeoPackage) sample](../Samples/MapSample/Samples/Maps/UsgsTopoPage.xaml.cs).
 
 For optional on-demand lookup of source records by ID, see
 [Implement a queryable TileLayerBase](identify.md#implement-a-queryable-tilelayerbase).

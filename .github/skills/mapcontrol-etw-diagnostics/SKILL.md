@@ -57,7 +57,7 @@ From the repository root, build and launch the packaged sample for the current m
 architecture with the repository workflow:
 
 ```powershell
-& "$env:USERPROFILE\.copilot\installed-plugins\awesome-copilot\winui\skills\winui-dev-workflow\BuildAndRun.ps1" .\MapSample\MapSample.csproj
+& "$env:USERPROFILE\.copilot\installed-plugins\awesome-copilot\winui\skills\winui-dev-workflow\BuildAndRun.ps1" .\Samples\MapSample\MapSample.csproj
 ```
 
 If that plugin location differs, locate the script rather than hardcoding a machine path:

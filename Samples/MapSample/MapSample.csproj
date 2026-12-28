@@ -47,7 +47,7 @@
     <PackageReference Include="WinUIEx" Version="2.9.3" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\WinUIEx.Maps\WinUIEx.Maps.csproj" />
+    <ProjectReference Include="..\..\WinUIEx.Maps\WinUIEx.Maps.csproj" />
   </ItemGroup>
 
   <!--

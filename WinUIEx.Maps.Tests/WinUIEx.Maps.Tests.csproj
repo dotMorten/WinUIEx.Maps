@@ -74,22 +74,22 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\MapSample\Providers\ShapefileIndex.cs" Link="MapSample\Providers\ShapefileIndex.cs" />
-    <Compile Include="..\MapSample\Providers\ShapefileGeometry.cs" Link="MapSample\Providers\ShapefileGeometry.cs" />
-    <Compile Include="..\MapSample\Providers\ShapefileTileLayer.cs" Link="MapSample\Providers\ShapefileTileLayer.cs" />
-    <Compile Include="..\MapSample\Providers\FeatureGeometryWriter.cs" Link="MapSample\Providers\FeatureGeometryWriter.cs" />
-    <Compile Include="..\MapSample\Providers\GeoPackageTileLayer.cs" Link="MapSample\Providers\GeoPackageTileLayer.cs" />
-    <Compile Include="..\MapSample\Providers\GeoPackageRasterSource.cs" Link="MapSample\Providers\GeoPackageRasterSource.cs" />
-    <Compile Include="..\WindowsMapsSample\Models\*.cs" Link="WindowsMapsSample\Models\%(Filename)%(Extension)" />
-    <Content Include="..\WindowsMapsSample\Assets\**\*.svg" Link="Assets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Compile Include="..\WindowsMapsSample\Services\*.cs" Link="WindowsMapsSample\Services\%(Filename)%(Extension)" />
-    <Compile Include="..\WindowsMapsSample\ViewModels\*.cs" Link="WindowsMapsSample\ViewModels\%(Filename)%(Extension)" />
-    <Compile Include="..\WindowsMapsSample\Controls\*.cs" Link="WindowsMapsSample\Controls\%(Filename)%(Extension)" />
-    <Compile Include="..\WindowsMapsSample\MainPage.xaml.cs" Link="WindowsMapsSample\MainPage.xaml.cs" />
-    <Compile Include="..\WindowsMapsSample\MainPage.Inking.cs" Link="WindowsMapsSample\MainPage.Inking.cs" />
-    <Compile Include="..\WindowsMapsSample\MainPage.SearchTabs.cs" Link="WindowsMapsSample\MainPage.SearchTabs.cs" />
-    <Page Include="..\WindowsMapsSample\MainPage.xaml" Link="WindowsMapsSample\MainPage.xaml" />
-    <Page Include="..\WindowsMapsSample\Themes\Generic.xaml" Link="WindowsMapsSample\Themes\Generic.xaml" />
+    <Compile Include="..\Samples\MapSample\Providers\ShapefileIndex.cs" Link="MapSample\Providers\ShapefileIndex.cs" />
+    <Compile Include="..\Samples\MapSample\Providers\ShapefileGeometry.cs" Link="MapSample\Providers\ShapefileGeometry.cs" />
+    <Compile Include="..\Samples\MapSample\Providers\ShapefileTileLayer.cs" Link="MapSample\Providers\ShapefileTileLayer.cs" />
+    <Compile Include="..\Samples\MapSample\Providers\FeatureGeometryWriter.cs" Link="MapSample\Providers\FeatureGeometryWriter.cs" />
+    <Compile Include="..\Samples\MapSample\Providers\GeoPackageTileLayer.cs" Link="MapSample\Providers\GeoPackageTileLayer.cs" />
+    <Compile Include="..\Samples\MapSample\Providers\GeoPackageRasterSource.cs" Link="MapSample\Providers\GeoPackageRasterSource.cs" />
+    <Compile Include="..\Samples\WindowsMapsSample\Models\*.cs" Link="WindowsMapsSample\Models\%(Filename)%(Extension)" />
+    <Content Include="..\Samples\WindowsMapsSample\Assets\**\*.svg" Link="Assets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\Samples\WindowsMapsSample\Services\*.cs" Link="WindowsMapsSample\Services\%(Filename)%(Extension)" />
+    <Compile Include="..\Samples\WindowsMapsSample\ViewModels\*.cs" Link="WindowsMapsSample\ViewModels\%(Filename)%(Extension)" />
+    <Compile Include="..\Samples\WindowsMapsSample\Controls\*.cs" Link="WindowsMapsSample\Controls\%(Filename)%(Extension)" />
+    <Compile Include="..\Samples\WindowsMapsSample\MainPage.xaml.cs" Link="WindowsMapsSample\MainPage.xaml.cs" />
+    <Compile Include="..\Samples\WindowsMapsSample\MainPage.Inking.cs" Link="WindowsMapsSample\MainPage.Inking.cs" />
+    <Compile Include="..\Samples\WindowsMapsSample\MainPage.SearchTabs.cs" Link="WindowsMapsSample\MainPage.SearchTabs.cs" />
+    <Page Include="..\Samples\WindowsMapsSample\MainPage.xaml" Link="WindowsMapsSample\MainPage.xaml" />
+    <Page Include="..\Samples\WindowsMapsSample\Themes\Generic.xaml" Link="WindowsMapsSample\Themes\Generic.xaml" />
   </ItemGroup>
 
 </Project>

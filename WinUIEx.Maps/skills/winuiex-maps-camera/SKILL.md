@@ -36,5 +36,5 @@ if (!displayed)
 Check a second request during animation, a tilted view and reduced motion.
 
 [Camera guide](../../../docs/getting-started.md#7-await-a-camera-change) |
-[View changes](../../../MapSample/Samples/Interaction/TrySetViewPage.xaml.cs) |
-[Two-way binding](../../../MapSample/Samples/Interaction/CameraBindingPage.xaml)
+[View changes](../../../Samples/MapSample/Samples/Interaction/TrySetViewPage.xaml.cs) |
+[Two-way binding](../../../Samples/MapSample/Samples/Interaction/CameraBindingPage.xaml)

@@ -89,7 +89,7 @@
   `dotnet test --test-modules "artifacts\NativeTests\WinUIEx.Maps.Tests.exe" --filter "FullyQualifiedName!~.UITests."`.
   Omit the filter for the full suite on an interactive desktop.
 - Validate the packaged sample with:
-  `dotnet build .\MapSample\MapSample.csproj --no-restore -p:Platform=x64`.
+  `dotnet build .\Samples\MapSample\MapSample.csproj --no-restore -p:Platform=x64`.
   Use the `winui-dev-workflow` `BuildAndRun.ps1`/`winapp run` flow when launch behavior must
   be tested; never execute the packaged `.exe` directly.
 - Use `winapp ui` for packaged-app discovery, inspection, navigation, input, and screenshots

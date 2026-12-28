@@ -382,7 +382,7 @@ Then run:
 
 ```powershell
 dotnet test --test-modules "artifacts\NativeTests\WinUIEx.Maps.Tests.exe"
-dotnet build .\MapSample\MapSample.csproj --no-restore -p:Platform=x64
+dotnet build .\Samples\MapSample\MapSample.csproj --no-restore -p:Platform=x64
 git diff --check
 ```
 

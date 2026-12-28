@@ -75,7 +75,7 @@ Run from the repository root. UI execution requires an unlocked interactive desk
 - **Restore when needed**: `dotnet restore .\WinUIEx.Maps.Tests\WinUIEx.Maps.Tests.csproj -p:Platform=x64`
 - **Build (target test project)**: `dotnet build .\WinUIEx.Maps.Tests\WinUIEx.Maps.Tests.csproj --no-restore -p:Platform=x64`
 - **Build (production project, CI-equivalent)**: `dotnet build .\WinUIEx.Maps\WinUIEx.Maps.csproj --no-restore -c Release`
-- **Build (sample)**: `dotnet build .\MapSample\MapSample.csproj --no-restore -p:Platform=x64`
+- **Build (sample)**: `dotnet build .\Samples\MapSample\MapSample.csproj --no-restore -p:Platform=x64`
 - **Build (full workspace)**: `dotnet build .\WinUIEx.Maps.slnx --no-restore -p:Platform=x64`
 - **Test (scoped — narrowest clean UI fix cycle)**: `dotnet run --project .\WinUIEx.Maps.Tests\WinUIEx.Maps.Tests.csproj --no-restore -p:Platform=x64 -- --filter "FullyQualifiedName~WinUIEx.Maps.Tests.UITests.MapElementRenderingTests"`
 - **Test (full test project/workspace)**: `dotnet test .\WinUIEx.Maps.Tests\WinUIEx.Maps.Tests.csproj --no-restore -p:Platform=x64`
@@ -130,7 +130,7 @@ The existing CI workflow builds Release but currently comments out execution. It
 |---|---|
 | `WinUIEx.Maps/MapElementsLayer.cs` | Host dependency, not a `MapElement` subtype or element property target. |
 | `WinUIEx.Maps/MapLayer.cs` | Layer behavior is outside scope; use only for isolation. |
-| `MapSample/**` | Sample application is not the requested test boundary. |
+| `Samples/MapSample/**` | Sample application is not the requested test boundary. |
 
 ## Existing Tests & Coverage Classification
 

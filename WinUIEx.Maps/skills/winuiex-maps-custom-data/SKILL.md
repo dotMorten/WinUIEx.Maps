@@ -53,6 +53,6 @@ These providers are **sample code**, not package types. For shapefiles, the
 SBN/SBX index finds candidates; SHX locates their records, not their geography.
 
 [Handler and geometry guide](../../../docs/custom-vector-tiles.md#8-supply-your-own-tile-data) |
-[GeoPackage provider](../../../MapSample/Providers/GeoPackageTileLayer.cs) and [page](../../../MapSample/Samples/Maps/UsgsTopoPage.xaml.cs) |
-[Shapefile provider](../../../MapSample/Providers/ShapefileTileLayer.cs) and [page](../../../MapSample/Samples/Maps/ShapefilePage.xaml.cs) |
-[Style builder](../../../MapSample/Providers/VectorStyleBuilder.cs)
+[GeoPackage provider](../../../Samples/MapSample/Providers/GeoPackageTileLayer.cs) and [page](../../../Samples/MapSample/Samples/Maps/UsgsTopoPage.xaml.cs) |
+[Shapefile provider](../../../Samples/MapSample/Providers/ShapefileTileLayer.cs) and [page](../../../Samples/MapSample/Samples/Maps/ShapefilePage.xaml.cs) |
+[Style builder](../../../Samples/MapSample/Providers/VectorStyleBuilder.cs)

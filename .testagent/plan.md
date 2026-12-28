@@ -40,7 +40,7 @@ No production behavior or project architecture will be changed. Preserve the dir
 
 - **Build (test project)**: `dotnet build .\WinUIEx.Maps.Tests\WinUIEx.Maps.Tests.csproj --no-restore -p:Platform=x64`
 - **Build (production, CI-equivalent)**: `dotnet build .\WinUIEx.Maps\WinUIEx.Maps.csproj --no-restore -c Release`
-- **Build (sample)**: `dotnet build .\MapSample\MapSample.csproj --no-restore -p:Platform=x64`
+- **Build (sample)**: `dotnet build .\Samples\MapSample\MapSample.csproj --no-restore -p:Platform=x64`
 - **Build (full workspace)**: `dotnet build .\WinUIEx.Maps.slnx --no-restore -p:Platform=x64`
 - **Test (narrow UI class)**: `dotnet run --project .\WinUIEx.Maps.Tests\WinUIEx.Maps.Tests.csproj --no-restore -p:Platform=x64 -- --filter "FullyQualifiedName~WinUIEx.Maps.Tests.UITests.MapElementRenderingTests"`
 - **Test (full project)**: `dotnet test .\WinUIEx.Maps.Tests\WinUIEx.Maps.Tests.csproj --no-restore -p:Platform=x64`
@@ -368,7 +368,7 @@ Run sequentially without restore:
 1. Narrow UI class command.
 2. `dotnet build .\WinUIEx.Maps.Tests\WinUIEx.Maps.Tests.csproj --no-restore -p:Platform=x64`
 3. `dotnet build .\WinUIEx.Maps\WinUIEx.Maps.csproj --no-restore -c Release`
-4. `dotnet build .\MapSample\MapSample.csproj --no-restore -p:Platform=x64`
+4. `dotnet build .\Samples\MapSample\MapSample.csproj --no-restore -p:Platform=x64`
 5. `dotnet build .\WinUIEx.Maps.slnx --no-restore -p:Platform=x64`
 6. `dotnet test .\WinUIEx.Maps.Tests\WinUIEx.Maps.Tests.csproj --no-restore -p:Platform=x64`
 7. `dotnet test .\WinUIEx.Maps.slnx --no-restore -p:Platform=x64 --list-tests`

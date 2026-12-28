@@ -277,7 +277,7 @@ All 14 Phase 5 files are under `WinUIEx.Maps.Tests\bin\x64\Debug\net10.0-windows
    - Unrelated failures: `TouchRotationWaitsForActivationThreshold`; four `ArrowKey_PansMap` rows; `MouseWheel_ZoomsIn`; `MouseWheel_ZoomsOut`; two `MouseWheel_OffCenter_PreservesLocationUnderPointer` rows; and `RotationEndingNearNorthSnapsBack`.
 5. `dotnet build .\WinUIEx.Maps\WinUIEx.Maps.csproj --no-restore -c Release`
    - Exit code: `0`; `0 Warning(s), 0 Error(s)`.
-6. `dotnet build .\MapSample\MapSample.csproj --no-restore -p:Platform=x64`
+6. `dotnet build .\Samples\MapSample\MapSample.csproj --no-restore -p:Platform=x64`
    - Exit code: `0`; `0 Warning(s), 0 Error(s)`.
 7. `dotnet run --project .\WinUIEx.Maps.Tests\WinUIEx.Maps.Tests.csproj --no-restore -p:Platform=x64 -- --list-tests`
    - Exit code: `0`; discovered the earlier 379-test inventory, including the original 17 new methods. The focused runner compiled and executed the subsequently added 18th method.
