@@ -287,12 +287,17 @@ public sealed class MapControlEventSourceTests
         MapControlEventSource.Log.VectorCacheProtection(30, 20, 1);
         MapControlEventSource.Log.VectorExtrusionMeshReuse(4, 16, 2);
         MapControlEventSource.Log.VectorPointGlyphExpansion(180, 3600, 120);
-        Assert.DoesNotContain(value => value.Id is 97 or 98 or 99, listener.Events);
+        MapControlEventSource.Log.VectorSymbolPanReuse(12);
+        Assert.DoesNotContain(value => value.Id is 97 or 98 or 99 or 101, listener.Events);
         listener.Enable(EventLevel.Verbose, MapControlEventSource.Keywords.VectorTiles);
         MapControlEventSource.Log.VectorCacheProtection(30, 20, 1);
         MapControlEventSource.Log.VectorExtrusionMeshReuse(4, 16, 2);
         MapControlEventSource.Log.VectorPointGlyphExpansion(180, 3600, 120);
         var protection = listener.Single(97);
+        MapControlEventSource.Log.VectorSymbolPanReuse(12);
+        var pan = listener.Single(101);
+        Assert.AreSequenceEqual(new[] { "batchCount" }, pan.PayloadNames);
+        Assert.AreSequenceEqual(new object?[] { 12 }, pan.Payload);
         Assert.AreSequenceEqual(new[] { "residentTiles", "protectedTiles", "distantSources" }, protection.PayloadNames);
         Assert.AreSequenceEqual(new object?[] { 30, 20, 1 }, protection.Payload);
         var reuse = listener.Single(98);
@@ -808,7 +813,7 @@ public sealed class MapControlEventSourceTests
             .ToArray();
 
         Assert.AreSequenceEqual(
-            Enumerable.Range(1, 100),
+            Enumerable.Range(1, 101),
             events.Select(attribute => attribute.EventId).Order());
         Assert.AreEqual(events.Length, events.Select(attribute => attribute.EventId).Distinct().Count());
     }

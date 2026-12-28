@@ -14,11 +14,11 @@ public sealed class VectorGeometryPreparationTests
         TileId next = first with { X = first.X + 1 };
         const double zoom = 5.5;
         byte[] bytes = new MapboxVectorTileBuilder()
-            .AddPolygon("land", [[new(0, 0), new(4096, 0), new(4096, 4096), new(0, 4096)]])
+            .AddPolygon("land", [[new(-256, -256), new(4352, -256), new(4352, 4352), new(-256, 4352)]])
             .AddLine("road", [new(0, 2048), new(4096, 2048)]).Build();
         var source = TestVectorTileSource.Create(first, bytes, """
             {"version":8,"layers":[
-              {"type":"fill","source-layer":"land","paint":{"fill-color":"#ff0000"}},
+              {"type":"fill","source-layer":"land","paint":{"fill-color":"#ff0000","fill-outline-color":"#000000"}},
               {"type":"line","source-layer":"road","paint":{"line-color":"#00ff00","line-width":8}}]}
             """, "{}", [0, 0, 0, 0], 1, 1);
         var center = source.TileCenter;
@@ -70,11 +70,12 @@ public sealed class VectorGeometryPreparationTests
         var caches = events.Events("VectorGeometryFrameCacheSummary");
         Assert.HasCount(6, caches);
         Assert.IsTrue(caches.All(e => Equals(e.Payload[2], 1)), "No foreground rebuild on either side of the boundary.");
+        // Both buffered closure edges are inside the viewport after the worker handoff.
+        for (int x = 0; x < frame.Width; x++)
+            Assert.AreEqual((byte)255, frame.Pixels.Span[(64 * frame.Width + x) * 4 + 2],
+                $"Unexpected polygon outline at column {x}.");
         foreach (int x in new[] { 64, 230 })
-        {
-            Assert.AreEqual((byte)255, frame.Pixels.Span[(64 * 256 + x) * 4 + 2]);
             Assert.AreEqual((byte)255, frame.Pixels.Span[(128 * 256 + x) * 4 + 1]);
-        }
     }
 
     [TestMethod]

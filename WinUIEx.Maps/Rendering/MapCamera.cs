@@ -99,7 +99,9 @@ internal static class MapCamera
             normalizedHeading, normalizedPitch, coverageMargin, includeElevatedGeometry);
         double viewportLeft = centerX - (viewportWidth / 2);
         double viewportTop = centerY - (viewportHeight / 2);
-        List<VisibleTile> visibleTiles = [];
+        int columns = Math.Max(0, bounds.LastWorldX - bounds.FirstWorldX + 1);
+        int rows = Math.Max(0, bounds.LastY - bounds.FirstY + 1);
+        List<VisibleTile> visibleTiles = new(checked(columns * rows));
         for (int y = bounds.FirstY; y <= bounds.LastY; y++)
         {
             for (int worldX = bounds.FirstWorldX; worldX <= bounds.LastWorldX; worldX++)
@@ -554,24 +556,29 @@ internal static class MapCamera
         out double transformedX,
         out double transformedY)
     {
-        RotateViewportOffset(x, y, heading, out double rotatedX, out double rotatedY);
-        double radians = NormalizePitch(pitch) * Math.PI / 180;
-        if (radians == 0)
+        new ViewportProjection(heading, pitch, viewportHeight).Transform(x, y, out transformedX, out transformedY);
+    }
+
+    internal readonly struct ViewportProjection
+    {
+        private readonly double _sinHeading, _cosHeading, _sinPitch, _cosPitch, _distance;
+
+        internal ViewportProjection(double heading, double pitch, double viewportHeight)
         {
-            transformedX = rotatedX;
-            transformedY = rotatedY;
-            return;
+            (_sinHeading, _cosHeading) = Math.SinCos(NormalizeHeading(heading) * Math.PI / 180);
+            (_sinPitch, _cosPitch) = Math.SinCos(NormalizePitch(pitch) * Math.PI / 180);
+            _distance = GetPerspectiveDistance(viewportHeight);
         }
 
-        double cosine = Math.Cos(radians);
-        double sine = Math.Sin(radians);
-        double distance = GetPerspectiveDistance(viewportHeight);
-        // Do not project geometry through the perspective horizon. A negative denominator
-        // mirrors distant vertices back across the viewport and joins them with valid paths.
-        double denominator = Math.Max(1, distance - (rotatedY * sine));
-        double scale = distance / denominator;
-        transformedX = rotatedX * scale;
-        transformedY = rotatedY * cosine * scale;
+        internal void Transform(double x, double y, out double transformedX, out double transformedY)
+        {
+            double rotatedX = x * _cosHeading + y * _sinHeading;
+            double rotatedY = -x * _sinHeading + y * _cosHeading;
+            // Clamp at the horizon so distant vertices cannot mirror across the viewport.
+            double scale = _sinPitch == 0 ? 1 : _distance / Math.Max(1, _distance - rotatedY * _sinPitch);
+            transformedX = rotatedX * scale;
+            transformedY = rotatedY * _cosPitch * scale;
+        }
     }
 
     internal static void UntransformViewportOffset(

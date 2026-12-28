@@ -19,10 +19,8 @@ public class VectorExtrusionBenchmarks
     private MapRenderer _renderer = null!;
     private VectorStyledExtrusion[] _extrusions = null!;
 
-    [GlobalSetup]
-    public void Setup()
+    internal static void AddBuildings(List<VectorTileFeature> features)
     {
-        List<VectorTileFeature> features = [];
         for (int y = 0; y < 8; y++)
         for (int x = 0; x < 8; x++)
         {
@@ -32,6 +30,13 @@ public class VectorExtrusionBenchmarks
             features.Add(new("building", VectorTileGeometryType.Polygon, [], [], [],
                 [new([new([a, b, c, d])], [a, b, c, a, c, d])]));
         }
+    }
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        List<VectorTileFeature> features = [];
+        AddBuildings(features);
         VectorTileFeatureCollection geometry = new(features.ToArray());
         string type = Scene == SceneKind.Flat ? "fill" : "fill-extrusion";
         string visibility = Scene == SceneKind.Hidden ? "none" : "visible";

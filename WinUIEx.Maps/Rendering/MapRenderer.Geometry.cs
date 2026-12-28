@@ -420,6 +420,38 @@ internal sealed partial class MapRenderer
         return true;
     }
 
+    private bool TryRotateVectorFrame(
+        RasterLayerState state, long runtimeId, IReadOnlySet<VectorTileInstanceKey> includedTiles,
+        double cachedHeading, double offsetX, double offsetY, out MapViewportProjectiveTransform transform)
+    {
+        transform = default;
+        if (_displayPitch != 0 || state.FallbackTileZooms.Count != 0 ||
+            !CanEnumerateRasterScene(_displayZoom, state.Scene!.TileZoom))
+            return false;
+
+        // Map the viewport back into the original frame, including the rotated pan offset.
+        MapCamera.RotateViewportOffset(1, 0, _displayHeading - cachedHeading, out double c, out double s);
+        double halfWidth = _viewportWidth / 2, halfHeight = _viewportHeight / 2;
+        if (Math.Abs(c * offsetX + s * offsetY) + Math.Abs(c) * halfWidth + Math.Abs(s) * halfHeight >
+                halfWidth + VectorGeometryCachePanLimit ||
+            Math.Abs(c * offsetY - s * offsetX) + Math.Abs(s) * halfWidth + Math.Abs(c) * halfHeight >
+                halfHeight + VectorGeometryCachePanLimit)
+            return false;
+
+        var tiles = CreateCurrentRasterScene(state.Scene.TileZoom).VisibleTiles;
+        for (int i = 0; i < tiles.Count; i++)
+        {
+            var visible = tiles[i];
+            RasterTileKey key = new(runtimeId, visible.Id);
+            if (_vectorTiles.ContainsKey(key) && !includedTiles.Contains(new(key, visible.WorldX)))
+                return false;
+        }
+
+        transform = new(new((float)c, (float)-s, (float)offsetX, 0),
+            new((float)s, (float)c, (float)offsetY, 0));
+        return true;
+    }
+
     private static bool TryGetVectorPanTransform(
         double cachedLongitude,
         double cachedLatitude,

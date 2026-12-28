@@ -562,7 +562,7 @@ internal sealed partial class MapRenderer : DirectXRenderer
             (uint)Marshal.SizeOf<TileVertex>(),
             _iconInstanceBufferPointer,
             (uint)Marshal.SizeOf<IconInstance>());
-        SetVertexShader(context, _iconVertexShaderPointer);
+        SetVertexShader(context, _iconVertexShaderPointer, _constantBufferPointer);
         SetPixelShader(
             context,
             views.Length == 1 ? _iconPixelShaderPointer : _mapIconPixelShaderPointer,

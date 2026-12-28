@@ -154,10 +154,16 @@ internal sealed partial class MapRenderer
             state.VectorStyleAssets.HasVisibleExtrusions(_displayZoom) && NeedsExtrusionFrame(layer, state) ? [] : null;
         HashSet<TileId>? capturedMeshes = extrusionTiles is null ? null : [];
         ExtrusionFrame? reusable = extrusionTiles is null ? null : GetReusableExtrusionFrame(layer, state);
+        // Building vertices are tile-local. A camera change needs only missing meshes,
+        // not a second copy of the camera-specific ground batches built by the draw pass.
+        bool meshesOnly = extrusionTiles is not null &&
+            _extrusions?.Frames.TryGetValue(layer.RuntimeId, out var previous) == true &&
+            previous.Key.Generation == key.Generation &&
+            (previous.Key.Zoom != key.Zoom || previous.Key.Heading != key.Heading || previous.Key.Pitch != key.Pitch);
         HashSet<VectorTileInstanceKey> includedTiles = [];
         MapScene scene = CreateCurrentRasterScene(state.Scene!.TileZoom);
-        if (state.VectorStyleAssets?.HasExtrusions == true)
-            scene = CreateExtrusionScene(scene);
+        if (state.VectorStyleAssets is { HasExtrusions: true } styleAssets)
+            scene = CreateExtrusionScene(scene, meshesOnly ? GetExtrusionMeshMargin(styleAssets) : MapCamera.LabelCollisionMargin);
         // Do not build any resolution arrays for a capture that will be rejected
         // because a later tile is still fading.
         if (layer.FadeDuration > TimeSpan.Zero)
@@ -193,12 +199,11 @@ internal sealed partial class MapRenderer
                 continue;
             tile.MarkUsed();
             includedTiles.Add(new(tileKey, visibleTile.WorldX));
-            lineTiles.Add(new(
-                visibleTile,
-                tile.GetLines(_displayZoom)));
-            polygonTiles.Add(new(
-                visibleTile,
-                tile.GetPolygons(_displayZoom)));
+            if (!meshesOnly)
+            {
+                lineTiles.Add(new(visibleTile, tile.GetLines(_displayZoom)));
+                polygonTiles.Add(new(visibleTile, tile.GetPolygons(_displayZoom)));
+            }
             if (extrusionTiles is not null && key.ExtrusionBounds.Contains(visibleTile.WorldX, tileKey.Id.Y) &&
                 capturedMeshes!.Add(tileKey.Id) &&
                 (reusable is null || !reusable.Meshes.TryGetValue(tileKey.Id, out var mesh) ||
@@ -221,17 +226,13 @@ internal sealed partial class MapRenderer
             devicePointer,
             _displayLongitude,
             _displayLatitude,
-            _displayZoom,
-            _displayHeading,
-            _displayPitch,
-            _viewportWidth,
-            _viewportHeight,
-            state.VectorStyleAssets?.ResolveBackgrounds(_displayZoom) ??
-                new VectorBackgroundResolution([], 0),
+            !meshesOnly && state.VectorStyleAssets is { } assets
+                ? assets.ResolveBackgrounds(_displayZoom) : new VectorBackgroundResolution([], 0),
             lineTiles.ToArray(),
             polygonTiles.ToArray(),
             includedTiles,
-            extrusionTiles?.ToArray());
+            extrusionTiles?.ToArray(),
+            meshesOnly);
         return true;
     }
 
@@ -292,13 +293,20 @@ internal sealed partial class MapRenderer
                     _vectorGeometryPreparationJob = null;
                 }
             }
+            bool acceptedMeshes = false;
             if (currentJob && prepared.Key.RuntimeId == layer.RuntimeId &&
                 prepared.Key.Generation == state.Generation && prepared.Key.DeviceEpoch == _deviceEpoch &&
                 prepared.TileSize == layer.TileSize &&
                 state.VectorStyleAssets?.HasExtrusions == true &&
                 state.VectorStyleAssets.CanReuseExtrusions(prepared.Zoom, _displayZoom))
             {
-                AcceptExtrusionFrame(layer, state, prepared);
+                acceptedMeshes = AcceptExtrusionFrame(layer, state, prepared);
+            }
+            if (prepared.MeshesOnly)
+            {
+                prepared.ReportCompletion(acceptedMeshes);
+                prepared.Dispose();
+                continue;
             }
             if (!currentJob ||
                 !prepared.Key.MatchesConfiguration(
@@ -470,6 +478,12 @@ internal sealed partial class MapRenderer
             if (input.ExtrusionTiles is not null)
             {
                 prepared.ExtrusionMeshes = BuildExtrusionMeshes(input, cancellationToken);
+                if (input.MeshesOnly)
+                {
+                    if (tracePreparation)
+                        prepared.PreparationMilliseconds = Stopwatch.GetElapsedTime(preparationStart).TotalMilliseconds;
+                    return prepared;
+                }
             }
             VectorPolygonPreparationTile[] polygonTiles = input.PolygonTiles;
             foreach (VectorPolygonPreparationTile tile in polygonTiles)
@@ -510,6 +524,7 @@ internal sealed partial class MapRenderer
                     tile.Resolution.Polygons)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    prepared.PolygonResult.IncludeStyle(polygon.Style);
                     if (polygon.Style.HasPattern)
                     {
                         prepared.PolygonResult.HasPatternPolygons = true;
@@ -554,44 +569,21 @@ internal sealed partial class MapRenderer
                             1,
                             VectorLineCap.Butt,
                             VectorLineJoin.Miter);
-                        foreach (VectorTileRing ring in polygon.Rings)
-                        {
-                            cancellationToken.ThrowIfCancellationRequested();
-                            MapScreenPoint[] projected =
-                                MapScreenPointPool.Rent(ring.Points.Length);
-                            try
-                            {
-                                for (int index = 0;
-                                    index < ring.Points.Length;
-                                    index++)
-                                {
-                                    projected[index] = ProjectVectorPoint(
-                                        ring.Points[index],
-                                        tile.Tile,
-                                        input.ViewportWidth,
-                                        input.ViewportHeight,
-                                        input.Heading,
-                                        input.Pitch,
-                                        polygon.Style.TranslateX,
-                                        polygon.Style.TranslateY,
-                                        polygon.Style.TranslateAnchor);
-                                }
-                                prepared.PolygonResult.OutlineTriangleCount +=
-                                    AppendVectorLineTriangles(
-                                        projected.AsSpan(
-                                            0,
-                                            ring.Points.Length),
-                                        outlineStyle,
-                                        input.ViewportWidth,
-                                        input.ViewportHeight,
-                                        VectorGeometryCachePadding,
-                                        outlineBuffer);
-                            }
-                            finally
-                            {
-                                MapScreenPointPool.Return(projected);
-                            }
-                        }
+                        prepared.PolygonResult.OutlineTriangleCount +=
+                            AppendVectorPolygonOutlineTriangles(
+                                polygon.Rings,
+                                tile.Tile,
+                                input.ViewportWidth,
+                                input.ViewportHeight,
+                                input.Heading,
+                                input.Pitch,
+                                VectorGeometryCachePadding,
+                                outlineStyle,
+                                polygon.Style.TranslateX,
+                                polygon.Style.TranslateY,
+                                polygon.Style.TranslateAnchor,
+                                outlineBuffer,
+                                cancellationToken);
                     }
                 }
             }
@@ -697,16 +689,18 @@ internal sealed partial class MapRenderer
         IntPtr DevicePointer,
         double Longitude,
         double Latitude,
-        double Zoom,
-        double Heading,
-        double Pitch,
-        double ViewportWidth,
-        double ViewportHeight,
         VectorBackgroundResolution Backgrounds,
         VectorLinePreparationTile[] LineTiles,
         VectorPolygonPreparationTile[] PolygonTiles,
         HashSet<VectorTileInstanceKey> IncludedTiles,
-        VectorExtrusionPreparationTile[]? ExtrusionTiles = null);
+        VectorExtrusionPreparationTile[]? ExtrusionTiles = null,
+        bool MeshesOnly = false)
+    {
+        internal double Heading => Key.Heading;
+        internal double Pitch => Key.Pitch;
+        internal double ViewportWidth => Key.ViewportWidth;
+        internal double ViewportHeight => Key.ViewportHeight;
+    }
 
     private readonly record struct VectorExtrusionPreparationTile(
         TileId Id, object Identity, VectorExtrusionResolution Resolution);
@@ -774,32 +768,29 @@ internal sealed partial class MapRenderer
             VectorGeometryPreparationInput input)
         {
             Key = input.Key;
+            MeshesOnly = input.MeshesOnly;
             TileSize = input.Layer.TileSize;
             Longitude = input.Longitude;
             Latitude = input.Latitude;
-            Zoom = input.Zoom;
-            Heading = input.Heading;
-            Pitch = input.Pitch;
-            ViewportWidth = input.ViewportWidth;
-            ViewportHeight = input.ViewportHeight;
             IncludedTiles = input.IncludedTiles;
         }
 
         internal VectorGeometryPreparationKey Key { get; }
+        internal bool MeshesOnly { get; }
 
         internal double Longitude { get; }
 
         internal double Latitude { get; }
 
-        internal double Zoom { get; }
+        internal double Zoom => Key.Zoom;
 
-        internal double Heading { get; }
+        internal double Heading => Key.Heading;
 
-        internal double Pitch { get; }
+        internal double Pitch => Key.Pitch;
 
-        internal double ViewportWidth { get; }
+        internal double ViewportWidth => Key.ViewportWidth;
 
-        internal double ViewportHeight { get; }
+        internal double ViewportHeight => Key.ViewportHeight;
 
         internal HashSet<VectorTileInstanceKey> IncludedTiles { get; }
 

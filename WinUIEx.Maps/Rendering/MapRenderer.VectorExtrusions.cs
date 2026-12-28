@@ -25,12 +25,15 @@ internal sealed partial class MapRenderer
         }
     }
 
-    private static MapScene CreateExtrusionScene(MapScene scene) => MapCamera.CreateScene(
+    private static MapScene CreateExtrusionScene(MapScene scene, double margin = MapCamera.LabelCollisionMargin) => MapCamera.CreateScene(
         scene.Longitude, scene.Latitude, scene.Zoom, scene.TileZoom, scene.ViewportWidth,
-        scene.ViewportHeight, scene.Heading, scene.Pitch, MapCamera.LabelCollisionMargin,
+        scene.ViewportHeight, scene.Heading, scene.Pitch, margin,
         includeElevatedGeometry: true);
 
-    private MapCamera.TileBounds GetExtrusionMeshBounds(VectorStyleAssets assets, int tileZoom)
+    private MapCamera.TileBounds GetExtrusionMeshBounds(VectorStyleAssets assets, int tileZoom) =>
+        MapCamera.GetTileBounds(_scene!, tileZoom, GetExtrusionMeshMargin(assets), true);
+
+    private double GetExtrusionMeshMargin(VectorStyleAssets assets)
     {
         // Label overscan is not building coverage. Keep a small pan reserve and the
         // camera footprint for tall buildings. Translated styles retain the full request area.
@@ -39,9 +42,9 @@ internal sealed partial class MapRenderer
         {
             if (layer.EvaluateVisibility(zoom) == VectorStyleVisibilityResult.Visible &&
                 layer.TryEvaluateLayer(zoom, out var paint) && (paint.TranslateX != 0 || paint.TranslateY != 0))
-                return MapCamera.GetTileBounds(_scene!, tileZoom, MapCamera.LabelCollisionMargin, true);
+                return MapCamera.LabelCollisionMargin;
         }
-        return MapCamera.GetTileBounds(_scene!, tileZoom, 32, true);
+        return 32;
     }
 
     internal long ExtrusionResourceBytesForTest => _extrusions?.Resources?.ByteSize ?? 0;
@@ -141,10 +144,10 @@ internal sealed partial class MapRenderer
         frame.TileSize == layer.TileSize && frame.Assets == state.VectorStyleAssets &&
         frame.Assets.CanReuseExtrusions(frame.Key.Zoom, _displayZoom) ? frame : null;
 
-    private void AcceptExtrusionFrame(LayerRenderSnapshot layer, RasterLayerState state, PreparedVectorGeometryFrame prepared)
+    private bool AcceptExtrusionFrame(LayerRenderSnapshot layer, RasterLayerState state, PreparedVectorGeometryFrame prepared)
     {
         if (prepared.ExtrusionMeshes is not { } built)
-            return;
+            return false;
         var reusable = GetReusableExtrusionFrame(layer, state);
         Dictionary<TileId, ExtrusionTileMesh> meshes = new(prepared.IncludedTiles.Count);
         List<ExtrusionBatch> batches = new(prepared.IncludedTiles.Count);
@@ -160,9 +163,9 @@ internal sealed partial class MapRenderer
             included.Add(instance);
             if (!built.TryGetValue(id, out var mesh) &&
                 (reusable is null || !reusable.Meshes.TryGetValue(id, out mesh)))
-                return;
+                return false;
             if (!_vectorTiles.TryGetValue(instance.Tile, out var tile) || mesh.Identity != tile.ExtrusionIdentity)
-                return;
+                return false;
             meshes.TryAdd(id, mesh);
             failures += mesh.Failures;
             foreach (var part in mesh.Parts)
@@ -192,6 +195,7 @@ internal sealed partial class MapRenderer
         }
         if (failures != 0)
             MapControlEventSource.Log.VectorExtrusionRenderBatch(0, 0, failures, 0, 0);
+        return true;
     }
 
     private void RetainExtrusionFallback(ExtrusionFrame previous, HashSet<VectorTileInstanceKey> included,
@@ -346,10 +350,13 @@ internal sealed partial class MapRenderer
         double heading = _displayHeading * Math.PI / 180, pitch = _displayPitch * Math.PI / 180;
         double tx = paint.TranslateX, ty = paint.TranslateY;
         int triangles = 0, draws = 0;
+        var (sinHeading, cosHeading) = Math.SinCos(heading);
+        var (sinPitch, cosPitch) = Math.SinCos(pitch);
+        Vector4 orientation = new((float)cosHeading, (float)sinHeading, (float)cosPitch, (float)sinPitch);
         if (paint.ViewportTranslation)
         {
-            tx = paint.TranslateX * Math.Cos(heading) - paint.TranslateY * Math.Sin(heading);
-            ty = paint.TranslateX * Math.Sin(heading) + paint.TranslateY * Math.Cos(heading);
+            tx = paint.TranslateX * cosHeading - paint.TranslateY * sinHeading;
+            ty = paint.TranslateX * sinHeading + paint.TranslateY * cosHeading;
         }
         try
         {
@@ -373,13 +380,13 @@ internal sealed partial class MapRenderer
                     texture.MarkUsed();
                     view = texture.ViewPointer;
                 }
-                double size = worldSize / Math.Pow(2, instance.Tile.Id.Zoom);
+                double size = worldSize / (1 << instance.Tile.Id.Zoom);
                 ExtrusionConstants constants = new(
                     new((float)(instance.WorldX * size - centerX + tx),
                         (float)(instance.Tile.Id.Y * size - centerY + ty), (float)size, 0),
                     new((float)(2 / _viewportWidth), (float)(-2 / _viewportHeight),
                         (float)MapCamera.GetPerspectiveDistance(_viewportHeight), 0),
-                    new((float)Math.Cos(heading), (float)Math.Sin(heading), (float)Math.Cos(pitch), (float)Math.Sin(pitch)),
+                    orientation,
                     direction, tint, new(batch.TextureId != 0 ? 1 : 0, paint.VerticalGradient ? 1 : 0, 0, 0),
                     new((float)clip.Left, (float)clip.Top, (float)clip.Right, (float)clip.Bottom),
                     new((float)(size / layer.TileSize),

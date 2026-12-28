@@ -8,6 +8,60 @@ namespace WinUIEx.Maps.Tests;
 public sealed class VectorSymbolTemporalTests
 {
     [TestMethod]
+    public async Task FlatPanReprojectsPointBatchesUntilCollisionMembershipChanges()
+    {
+        using MapRenderer renderer = new();
+        renderer.InitializeOffscreenForBenchmark(256, 256);
+        TileId id = new(4, 8, 8);
+        byte[] bytes = new MapboxVectorTileBuilder().AddPoint("labels", 2048, 2048).Build();
+        var source = TestVectorTileSource.Create(id, bytes, """
+            {"version":8,"layers":[{"type":"symbol","source-layer":"labels",
+              "layout":{"text-field":"AAA","text-font":["TestFont"],"text-size":24},
+              "paint":{"text-color":"#000000","text-halo-color":"#ff0000","text-halo-width":1}}]}
+            """, "{}", [0, 0, 0, 0], 1, 1);
+        source.AddGlyphs("TestFont", TestGlyph.RectangleSdf('A'));
+        var features = VectorTileDecoder.Decode(bytes);
+        var textures = await source.StyleAssets.PrepareTexturesAsync(features, 4, CancellationToken.None);
+        var center = source.TileCenter;
+        renderer.SetLayerRenderPlan([new(LayerRenderKind.VectorPoints, 0, 1, true, 1,
+            TimeSpan.Zero, 0, 24, 0, 256)]);
+        renderer.ActivateRasterTileSet(1, 1, 1,
+            MapCamera.CreateScene(center.Longitude, center.Latitude, 4, 4, 256, 256),
+            tile => tile == id, RasterSourceKind.Custom, LayerRenderKind.VectorPoints, false);
+        renderer.AddVectorTexturesForBenchmark(textures);
+        renderer.AddVectorTileForBenchmark(new(1, id), features, source.StyleAssets);
+
+        MapRenderFrame Render(double dx, double dy, double pitch = 0)
+        {
+            var camera = MapCamera.PanByPixels(center.Longitude, center.Latitude, 4, dx, dy);
+            renderer.SetCameraTargetImmediately(camera.Longitude, camera.Latitude, 4, 256, 256, targetPitch: pitch);
+            return renderer.CaptureOffscreenFrameForBenchmark();
+        }
+
+        var first = Render(9, 9);
+        long builds = renderer.VectorSymbolFrameBuildCountForBenchmark;
+        var moved = Render(25, 17);
+        Assert.AreEqual(builds, renderer.VectorSymbolFrameBuildCountForBenchmark);
+        Assert.IsGreaterThan(0, DarkPixels(moved));
+        Assert.IsFalse(first.Pixels.Span.SequenceEqual(moved.Pixels.Span));
+        renderer.AddVectorTexturesForBenchmark(Array.Empty<VectorSpriteTextureData>());
+        var rebuilt = Render(25, 17);
+        Assert.AreEqual(builds + 1, renderer.VectorSymbolFrameBuildCountForBenchmark);
+        Assert.IsTrue(rebuilt.Pixels.Span.SequenceEqual(moved.Pixels.Span));
+        Render(26, 17, 30);
+        Assert.AreEqual(builds + 2, renderer.VectorSymbolFrameBuildCountForBenchmark);
+    }
+
+    [TestMethod]
+    public void SymbolPanStopsBeforeRejectedPointEntersCollisionMargin()
+    {
+        MapRenderer.SymbolPanWindow window = new(256);
+        Assert.IsFalse(window.Intersects(-280, 10, -260, 30, 256, 256));
+        Assert.IsTrue(window.Allows(3, 0));
+        Assert.IsFalse(window.Allows(5, 0));
+    }
+
+    [TestMethod]
     [DataRow(false, false, false)]
     [DataRow(false, false, true)]
     [DataRow(false, true, false)]

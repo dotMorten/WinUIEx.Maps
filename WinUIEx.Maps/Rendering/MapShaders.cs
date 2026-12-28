@@ -77,7 +77,7 @@ float4 main(PixelInput input) : SV_TARGET
 }
 """;
 
-    internal const string IconVertex = """
+    internal const string IconVertex = TileConstants + """
 struct VertexInput
 {
     float2 Position : POSITION;
@@ -103,6 +103,7 @@ PixelInput main(VertexInput input)
         local.x * input.Transform.y +
             local.y * input.Transform.w + input.Offset.y,
         0.0f, 1.0f - local.y * input.Offset.w);
+    output.Position.xy += Transform.zw * output.Position.w;
     output.TexCoord = input.TexCoord;
     output.TextureIndex = (uint)input.Offset.z;
     return output;

@@ -163,6 +163,61 @@ public sealed class VectorExtrusionTests
     }
 
     [TestMethod]
+    public async Task TiltedZoomAndRotationRefreshOnlyBuildingMeshesWithoutReplacingGround()
+    {
+        var bytes = new MapboxVectorTileBuilder()
+            .AddPolygon("building", [[new(1536, 1536), new(2560, 1536), new(2560, 2560), new(1536, 2560)]])
+            .AddLine("road", [new(256, 3200), new(3840, 3200)]).Build();
+        var source = TestVectorTileSource.Create(new(16, 32768, 32768), bytes, """
+            {"version":8,"layers":[
+              {"type":"background","paint":{"background-color":"#ffffff"}},
+              {"type":"line","source-layer":"road","paint":{"line-color":"#00ff00","line-width":8}},
+              {"type":"fill-extrusion","source-layer":"building",
+                "paint":{"fill-extrusion-height":100,"fill-extrusion-color":"#ff0000"}}
+            ]}
+            """, "{}", [0, 0, 0, 0], 1, 1);
+        using MapRenderer renderer = new();
+        renderer.InitializeOffscreenForBenchmark(512, 512);
+        Setup(renderer, source, 55, bytes);
+        await Settle(renderer);
+        var center = source.TileCenter;
+        var scene = MapCamera.CreateScene(center.Longitude, center.Latitude, 16.25, 16, 512, 512, 23, 55);
+        void Move(MapRenderer target)
+        {
+            target.SetCameraTargetImmediately(center.Longitude, center.Latitude, 16.25, 512, 512, 23, 55);
+            target.ActivateRasterTileSet(1, 1, 2, scene, id => id == source.TileId,
+                RasterSourceKind.Custom, LayerRenderKind.VectorPoints, false);
+        }
+        using var events = new RenderingEventListener("VectorExtrusionMeshReuse", "VectorGeometryPreparationSummary",
+            "VectorRetainedMemory", "VectorCacheOwnership");
+        Move(renderer);
+        await WaitForMeshCommit(renderer, events, 1);
+        Assert.AreSequenceEqual(new object?[] { 0, 1, 0 }, events.Events("VectorExtrusionMeshReuse")[0].Payload);
+        var preparation = events.Events("VectorGeometryPreparationSummary")[0];
+        Assert.AreEqual(1, preparation.Payload[1]);
+        Assert.AreEqual(0, preparation.Payload[2]);
+        Assert.AreEqual(0, preparation.Payload[3]);
+        var actual = renderer.CaptureOffscreenFrameForBenchmark();
+        long meshBytes = renderer.ExtrusionMeshBytesForTest;
+        long targetBytes = renderer.ExtrusionResourceBytesForTest;
+        var retained = events.Events("VectorRetainedMemory")[^1];
+        var ownership = events.Events("VectorCacheOwnership")[^1];
+        using MapRenderer reference = new();
+        reference.InitializeOffscreenForBenchmark(512, 512);
+        Setup(reference, source, 55, bytes);
+        Move(reference);
+        await Settle(reference);
+        Assert.IsTrue(reference.CaptureOffscreenFrameForBenchmark().Pixels.Span.SequenceEqual(actual.Pixels.Span));
+        Assert.IsLessThanOrEqualTo(reference.ExtrusionMeshBytesForTest, meshBytes);
+        Assert.IsLessThanOrEqualTo(reference.ExtrusionResourceBytesForTest, targetBytes);
+        var fresh = events.Events("VectorRetainedMemory")[^1];
+        Assert.IsLessThanOrEqualTo(Convert.ToInt64(fresh.Payload[5]), Convert.ToInt64(retained.Payload[5]));
+        var freshOwnership = events.Events("VectorCacheOwnership")[^1];
+        for (int i = 2; i <= 4; i++)
+            Assert.IsLessThanOrEqualTo(Convert.ToInt64(freshOwnership.Payload[i]), Convert.ToInt64(ownership.Payload[i]));
+    }
+
+    [TestMethod]
     public async Task PanReusesUnchangedMeshesAndMatchesFreshRendering()
     {
         using MapRenderer renderer = new();

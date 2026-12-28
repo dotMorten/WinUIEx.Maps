@@ -41,8 +41,6 @@ internal sealed partial class MapRenderer
                 layer,
                 state,
                 fallbackMask,
-                _displayZoom,
-                _displayHeading,
                 _displayPitch,
                 _viewportWidth,
                 _viewportHeight) &&
@@ -60,7 +58,14 @@ internal sealed partial class MapRenderer
                 out double offsetX,
                 out double offsetY) &&
             Math.Abs(offsetX) <= VectorGeometryCachePanLimit &&
-            Math.Abs(offsetY) <= VectorGeometryCachePanLimit)
+            Math.Abs(offsetY) <= VectorGeometryCachePanLimit &&
+            (cached.Heading == _displayHeading
+                ? cached.Zoom == _displayZoom ||
+                  TryScalePolygonFrame(cached, state, offsetX, offsetY, out panTransform)
+                : cached.Zoom == _displayZoom && !cached.Result.HasViewportTranslation &&
+                  cached.Result.FallbackInstanceCount == 0 && cached.MatchesVersions(state, _vectorTileVersion) &&
+                  TryRotateVectorFrame(state, cached.RuntimeId, cached.IncludedTiles,
+                      cached.Heading, offsetX, offsetY, out panTransform)))
         {
             bool versionsMatch = cached.MatchesVersions(
                 state,
@@ -197,12 +202,37 @@ internal sealed partial class MapRenderer
             }
 
             batchOrder.Sort(CompareVectorPolygonBatches);
-            foreach (VectorPolygonBatchKey key in batchOrder)
+            int vertexCount = batches.Values.Sum(buffer => buffer.Count);
+            long retainedByteSize = 0;
+            bool shouldRetain = !activeFade &&
+                patternBatches.Count == 0 &&
+                !_zoomAnimation.IsActive &&
+                !_headingAnimation.IsActive &&
+                !_pitchAnimation.IsActive;
+            if (shouldRetain)
             {
+                var cachedBatches = CreateVectorPolygonCachedBatches(DevicePointer, batchOrder, batches);
+                retainedByteSize = cachedBatches.Sum(batch => batch.Buffer.ByteSize);
+                foreach (var batch in cachedBatches)
+                    if (IsVectorOrderVisible(batch.Key.StyleLayerOrder))
+                        result.DrawCallCount += batch.Buffer.Chunks.Count;
+                _vectorPolygonFrameCache = new VectorPolygonFrameCache(
+                    layer, state, _vectorTileVersion, fallbackMask, _displayLongitude, _displayLatitude,
+                    _displayZoom, _displayHeading, _displayPitch, _viewportWidth, _viewportHeight,
+                    cachedBatches, includedTiles, result, vertexCount, retainedByteSize);
+            }
+            for (int index = 0; index < batchOrder.Count; index++)
+            {
+                var key = batchOrder[index];
                 if (!IsVectorOrderVisible(key.StyleLayerOrder))
                     continue;
                 activeFade |= DrawStyleRasterBefore(context, layer, key.StyleLayerOrder, ref hasDrawnRelief);
-                if (key.Kind == VectorPolygonBatchKind.Pattern)
+                if (_vectorPolygonFrameCache is { } retained)
+                {
+                    // Draw the immutable upload directly, including on the first frame.
+                    DrawGpuGeometryBuffer(context, retained.Batches[index].Buffer, key.Color, premultiplied: true);
+                }
+                else if (key.Kind == VectorPolygonBatchKind.Pattern)
                 {
                     result.DrawCallCount += DrawVectorPolygonPattern(
                         context,
@@ -223,40 +253,6 @@ internal sealed partial class MapRenderer
             }
             activeFade |= DrawStyleRasterBefore(context, layer, int.MaxValue, ref hasDrawnRelief);
             TraceVectorPolygonResult(layer, result);
-            int vertexCount = batches.Values.Sum(buffer => buffer.Count);
-            long retainedByteSize = 0;
-            bool shouldRetain = !activeFade &&
-                patternBatches.Count == 0 &&
-                !_zoomAnimation.IsActive &&
-                !_headingAnimation.IsActive &&
-                !_pitchAnimation.IsActive;
-            if (shouldRetain)
-            {
-                VectorPolygonCachedBatch[] cachedBatches =
-                    CreateVectorPolygonCachedBatches(
-                        DevicePointer,
-                        batchOrder,
-                        batches);
-                retainedByteSize =
-                    cachedBatches.Sum(batch => batch.Buffer.ByteSize);
-                _vectorPolygonFrameCache = new VectorPolygonFrameCache(
-                    layer,
-                    state,
-                    _vectorTileVersion,
-                    fallbackMask,
-                    _displayLongitude,
-                    _displayLatitude,
-                    _displayZoom,
-                    _displayHeading,
-                    _displayPitch,
-                    _viewportWidth,
-                    _viewportHeight,
-                    cachedBatches,
-                    includedTiles,
-                    result,
-                    vertexCount,
-                    retainedByteSize);
-            }
             MapControlEventSource.Log.VectorGeometryFrameCacheSummary(
                 layer.Style,
                 (int)VectorGeometryKind.Polygon,
@@ -338,7 +334,7 @@ internal sealed partial class MapRenderer
                 try
                 {
                     CollectVectorPolygonTile(layer with { Opacity = 1, FadeDuration = TimeSpan.Zero },
-                        visibleTile, tile, native, patterns, order, ref tileResult, 1);
+                        visibleTile, tile, native, patterns, order, ref tileResult, 1, pending: true);
                     pending = new(tile, _displayLongitude, _displayLatitude, native, order, tileResult);
                     cache.Admit(instance, pending, maximumBytes, DevicePointer);
                     if (!pending.Retained)
@@ -534,6 +530,40 @@ internal sealed partial class MapRenderer
         }
     }
 
+    private bool TryScalePolygonFrame(VectorPolygonFrameCache cached, RasterLayerState state,
+        double offsetX, double offsetY, out MapViewportProjectiveTransform transform)
+    {
+        transform = default;
+        if (_displayPitch != 0 || state.FallbackTileZooms.Count != 0 ||
+            cached.Result.HasPixelSizedGeometry || cached.Result.FallbackInstanceCount != 0 ||
+            !cached.MatchesVersions(state, _vectorTileVersion) ||
+            !CanEnumerateRasterScene(_displayZoom, state.Scene!.TileZoom) ||
+            state.VectorStyleAssets is not { } assets || assets.HasExtrusions ||
+            !assets.CanScalePolygonFrame(cached.Zoom, _displayZoom))
+            return false;
+
+        // The inverse-transformed viewport must stay inside the original triangle culling margin.
+        double scale = Math.Pow(2, _displayZoom - cached.Zoom);
+        if (scale is < 0.5 or > 2 ||
+            (_viewportWidth / 2 + Math.Abs(offsetX)) / scale > _viewportWidth / 2 + VectorGeometryCachePanLimit ||
+            (_viewportHeight / 2 + Math.Abs(offsetY)) / scale > _viewportHeight / 2 + VectorGeometryCachePanLimit)
+            return false;
+
+        var scene = CreateCurrentRasterScene(state.Scene.TileZoom);
+        foreach (var visible in scene.VisibleTiles)
+        {
+            RasterTileKey key = new(cached.RuntimeId, visible.Id);
+            if (!_vectorTiles.TryGetValue(key, out var tile))
+                continue;
+            if (!cached.IncludedTiles.Contains(new(key, visible.WorldX)) || tile.StyleAssets != assets)
+                return false;
+            // Keep the last drawable style tier current for subsequent fallback transitions.
+            tile.GetPolygons(_displayZoom);
+        }
+        transform = new(new((float)scale, 0, (float)offsetX, 0), new(0, (float)scale, (float)offsetY, 0));
+        return true;
+    }
+
     private bool CollectVectorPolygonScene(
         LayerRenderSnapshot layer,
         MapScene scene,
@@ -660,7 +690,8 @@ internal sealed partial class MapRenderer
         List<VectorPolygonBatchKey> batchOrder,
         ref VectorPolygonRenderResult result,
         double opacityMultiplier,
-        double? styleZoom = null)
+        double? styleZoom = null,
+        bool pending = false)
     {
         tile.MarkUsed();
         VectorPolygonResolution resolution = tile.GetPolygons(
@@ -672,8 +703,13 @@ internal sealed partial class MapRenderer
             layer.FadeDuration,
             layer.Opacity);
         double opacity = tileOpacity * opacityMultiplier;
+        bool transient = !pending && (_zoomAnimation.IsActive || _headingAnimation.IsActive ||
+            _pitchAnimation.IsActive || tileOpacity < layer.Opacity);
         foreach (VectorTileStyledPolygon polygon in resolution.Polygons)
         {
+            if (transient && !IsVectorOrderVisible(polygon.StyleLayerOrder))
+                continue;
+            result.IncludeStyle(polygon.Style);
             int triangleCount = 0;
             if (polygon.Style.HasPattern)
             {
@@ -836,11 +872,14 @@ internal sealed partial class MapRenderer
         double translateX,
         double translateY,
         VectorTranslateAnchor translateAnchor,
-        NativeGeometryBuffer buffer)
+        NativeGeometryBuffer buffer,
+        CancellationToken cancellationToken = default)
     {
         int triangleCount = 0;
+        MapCamera.ViewportProjection projection = new(heading, pitch, viewportHeight);
         foreach (VectorTileRing ring in rings)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (ring.Points.Length < 3)
                 continue;
             MapScreenPoint[] projected =
@@ -885,7 +924,7 @@ internal sealed partial class MapRenderer
                 Flush();
 
                 MapScreenPoint Project(VectorTilePoint point) => ProjectVectorPoint(
-                    point, tile, viewportWidth, viewportHeight, heading, pitch,
+                    point, tile, viewportWidth, viewportHeight, projection,
                     translateX, translateY, translateAnchor);
 
                 void Flush()
@@ -981,7 +1020,7 @@ internal sealed partial class MapRenderer
     }
 
     internal static MapScreenPoint[] ProjectVectorPolygonTriangles(
-        IReadOnlyList<VectorTilePoint> triangles,
+        ReadOnlySpan<VectorTilePoint> triangles,
         VisibleTile tile,
         double viewportWidth,
         double viewportHeight,
@@ -997,7 +1036,7 @@ internal sealed partial class MapRenderer
             default);
 
     internal static MapScreenPoint[] ProjectVectorPolygonTriangles(
-        IReadOnlyList<VectorTilePoint> triangles,
+        ReadOnlySpan<VectorTilePoint> triangles,
         VisibleTile tile,
         double viewportWidth,
         double viewportHeight,
@@ -1005,7 +1044,7 @@ internal sealed partial class MapRenderer
         double pitch,
         VectorFillStyle style)
     {
-        if (triangles.Count < 3)
+        if (triangles.Length < 3)
         {
             return [];
         }
@@ -1026,7 +1065,7 @@ internal sealed partial class MapRenderer
     }
 
     private static int AppendProjectedVectorPolygonTriangles(
-        IReadOnlyList<VectorTilePoint> triangles,
+        ReadOnlySpan<VectorTilePoint> triangles,
         VisibleTile tile,
         double viewportWidth,
         double viewportHeight,
@@ -1039,9 +1078,10 @@ internal sealed partial class MapRenderer
         NativeGeometryBuffer visible)
     {
         int initialCount = visible.Count;
+        MapCamera.ViewportProjection projection = new(heading, pitch, viewportHeight);
         Span<VectorTilePoint> clippedA = stackalloc VectorTilePoint[12];
         Span<VectorTilePoint> clippedB = stackalloc VectorTilePoint[12];
-        for (int index = 0; index + 2 < triangles.Count; index += 3)
+        for (int index = 0; index + 2 < triangles.Length; index += 3)
         {
             int clippedCount = ClipVectorTileTriangle(
                 triangles[index],
@@ -1060,8 +1100,7 @@ internal sealed partial class MapRenderer
                     tile,
                     viewportWidth,
                     viewportHeight,
-                    heading,
-                    pitch,
+                    projection,
                     viewportPadding,
                     translateX,
                     translateY,
@@ -1079,8 +1118,7 @@ internal sealed partial class MapRenderer
         VisibleTile tile,
         double viewportWidth,
         double viewportHeight,
-        double heading,
-        double pitch,
+        in MapCamera.ViewportProjection projection,
         double viewportPadding,
         double translateX,
         double translateY,
@@ -1092,8 +1130,7 @@ internal sealed partial class MapRenderer
             tile,
             viewportWidth,
             viewportHeight,
-            heading,
-            pitch,
+            projection,
             translateX,
             translateY,
             translateAnchor);
@@ -1102,8 +1139,7 @@ internal sealed partial class MapRenderer
             tile,
             viewportWidth,
             viewportHeight,
-            heading,
-            pitch,
+            projection,
             translateX,
             translateY,
             translateAnchor);
@@ -1112,8 +1148,7 @@ internal sealed partial class MapRenderer
             tile,
             viewportWidth,
             viewportHeight,
-            heading,
-            pitch,
+            projection,
             translateX,
             translateY,
             translateAnchor);
@@ -1134,7 +1169,7 @@ internal sealed partial class MapRenderer
     }
 
     private static int AppendProjectedVectorPolygonPattern(
-        IReadOnlyList<VectorTilePoint> triangles,
+        ReadOnlySpan<VectorTilePoint> triangles,
         VisibleTile tile,
         double viewportWidth,
         double viewportHeight,
@@ -1149,6 +1184,7 @@ internal sealed partial class MapRenderer
         List<TileVertex> visible)
     {
         int initialCount = visible.Count;
+        MapCamera.ViewportProjection projection = new(heading, pitch, viewportHeight);
         double phaseX = PositiveModulo(
             tile.WorldX * tile.Size,
             patternWidth);
@@ -1157,7 +1193,7 @@ internal sealed partial class MapRenderer
             patternHeight);
         Span<VectorTilePoint> clippedA = stackalloc VectorTilePoint[12];
         Span<VectorTilePoint> clippedB = stackalloc VectorTilePoint[12];
-        for (int index = 0; index + 2 < triangles.Count; index += 3)
+        for (int index = 0; index + 2 < triangles.Length; index += 3)
         {
             int clippedCount = ClipVectorTileTriangle(
                 triangles[index],
@@ -1176,8 +1212,7 @@ internal sealed partial class MapRenderer
                     tile,
                     viewportWidth,
                     viewportHeight,
-                    heading,
-                    pitch,
+                    projection,
                     viewportPadding,
                     patternWidth,
                     patternHeight,
@@ -1199,8 +1234,7 @@ internal sealed partial class MapRenderer
         VisibleTile tile,
         double viewportWidth,
         double viewportHeight,
-        double heading,
-        double pitch,
+        in MapCamera.ViewportProjection projection,
         double viewportPadding,
         double patternWidth,
         double patternHeight,
@@ -1216,8 +1250,7 @@ internal sealed partial class MapRenderer
             tile,
             viewportWidth,
             viewportHeight,
-            heading,
-            pitch,
+            projection,
             translateX,
             translateY,
             translateAnchor);
@@ -1226,8 +1259,7 @@ internal sealed partial class MapRenderer
             tile,
             viewportWidth,
             viewportHeight,
-            heading,
-            pitch,
+            projection,
             translateX,
             translateY,
             translateAnchor);
@@ -1236,8 +1268,7 @@ internal sealed partial class MapRenderer
             tile,
             viewportWidth,
             viewportHeight,
-            heading,
-            pitch,
+            projection,
             translateX,
             translateY,
             translateAnchor);
@@ -1539,6 +1570,8 @@ internal sealed partial class MapRenderer
         private long VectorTileVersion { get; } = vectorTileVersion;
 
         internal double Longitude { get; } = longitude;
+        internal double Zoom { get; } = zoom;
+        internal double Heading { get; } = heading;
         internal long RuntimeId { get; } = layer.RuntimeId;
 
         internal double Latitude { get; } = latitude;
@@ -1560,8 +1593,6 @@ internal sealed partial class MapRenderer
             LayerRenderSnapshot currentLayer,
             RasterLayerState currentState,
             ulong currentFallbackMask,
-            double currentZoom,
-            double currentHeading,
             double currentPitch,
             double currentViewportWidth,
             double currentViewportHeight) =>
@@ -1571,8 +1602,6 @@ internal sealed partial class MapRenderer
             Generation == currentState.Generation &&
             TileZoom == currentState.Scene?.TileZoom &&
             fallbackMask == currentFallbackMask &&
-            zoom == currentZoom &&
-            heading == currentHeading &&
             pitch == currentPitch &&
             viewportWidth == currentViewportWidth &&
             viewportHeight == currentViewportHeight;
@@ -1607,6 +1636,8 @@ internal sealed partial class MapRenderer
         internal int PatternPolygonCount;
         internal int PatternTriangleCount;
         internal bool HasPatternPolygons;
+        internal bool HasPixelSizedGeometry;
+        internal bool HasViewportTranslation;
         internal int EvaluationFailureCount;
         internal int FallbackInstanceCount;
         internal int FadedFallbackInstanceCount;
@@ -1615,8 +1646,17 @@ internal sealed partial class MapRenderer
         internal double MaximumFallbackOpacity;
         internal int DrawCallCount;
 
+        internal void IncludeStyle(VectorFillStyle style)
+        {
+            bool translated = style.TranslateX != 0 || style.TranslateY != 0;
+            HasPixelSizedGeometry |= translated || (style.Antialias && style.OutlineColor is { W: > 0 });
+            HasViewportTranslation |= translated && style.TranslateAnchor == VectorTranslateAnchor.Viewport;
+        }
+
         internal void Add(VectorPolygonRenderResult other)
         {
+            HasPixelSizedGeometry |= other.HasPixelSizedGeometry;
+            HasViewportTranslation |= other.HasViewportTranslation;
             CandidatePolygonCount += other.CandidatePolygonCount;
             DrawablePolygonCount += other.DrawablePolygonCount;
             TriangleCount += other.TriangleCount;

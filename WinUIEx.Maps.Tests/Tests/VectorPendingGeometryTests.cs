@@ -8,6 +8,93 @@ namespace WinUIEx.Maps.Tests;
 public sealed class VectorPendingGeometryTests
 {
     [TestMethod]
+    [DataRow(0d, false, false, false)]
+    [DataRow(0d, true, false, false)]
+    [DataRow(0d, false, true, false)]
+    [DataRow(0d, false, false, true)]
+    [DataRow(30d, false, false, false)]
+    public void RotationReusesOnlyCoveredMapAlignedGeometry(
+        double pitch, bool viewportTranslation, bool roundCap, bool enteringTile)
+    {
+        TileId id = new(14, 4823, 6160);
+        byte[] bytes = new MapboxVectorTileBuilder()
+            .AddPolygon("area", [[new(512, 512), new(3584, 512), new(3584, 3584), new(512, 3584)]])
+            .AddLine("road", [new(256, 1280), new(3000, 2700), new(3840, 1400)]).Build();
+        var source = TestVectorTileSource.Create(id, bytes, $$"""
+            {"version":8,"layers":[
+              {"type":"fill","source-layer":"area","paint":{"fill-color":"#ff0000",
+                "fill-outline-color":"#000000","fill-translate":[8,4],
+                "fill-translate-anchor":"{{(viewportTranslation ? "viewport" : "map")}}" } },
+              {"type":"line","source-layer":"road","layout":{"line-cap":"{{(roundCap ? "round" : "butt")}}"},
+                "paint":{"line-width":5,"line-color":"#00ff00"} }
+            ]}
+            """, "{}", [0, 0, 0, 0], 1, 1);
+        var features = VectorTileDecoder.Decode(bytes);
+        using var renderer = CreateRenderer(source, id, 512, pitch);
+        using var reference = CreateRenderer(source, id, 512, pitch);
+        foreach (var target in new[] { renderer, reference })
+        {
+            target.AddVectorTileForBenchmark(new(1, id), features, source.StyleAssets);
+            if (enteringTile)
+                target.AddVectorTileForBenchmark(new(1, id with { Y = id.Y + 1 }), features, source.StyleAssets);
+        }
+        var original = renderer.CaptureOffscreenFrameForBenchmark();
+        var center = source.TileCenter;
+        var camera = MapCamera.PanByPixels(center.Longitude, center.Latitude, 14, 12, 5);
+        renderer.SetCameraTargetImmediately(camera.Longitude, camera.Latitude, 14, 512, 256, 23, pitch);
+        reference.SetCameraTargetImmediately(camera.Longitude, camera.Latitude, 14, 512, 256, 23, pitch);
+        var expected = reference.CaptureOffscreenFrameForBenchmark();
+        using RenderingEventListener events = new("VectorGeometryFrameCacheSummary");
+        var actual = renderer.CaptureOffscreenFrameForBenchmark();
+        Assert.IsFalse(original.Pixels.Span.SequenceEqual(actual.Pixels.Span));
+        AssertPixelsEqual(expected, actual);
+        var caches = events.Events("VectorGeometryFrameCacheSummary");
+        bool covered = pitch == 0 && !enteringTile;
+        Assert.AreEqual(covered && !roundCap ? 1 : 0, caches.Single(e => Equals(e.Payload[1], 1)).Payload[2]);
+        Assert.AreEqual(covered && !viewportTranslation ? 1 : 0, caches.Single(e => Equals(e.Payload[1], 2)).Payload[2]);
+    }
+
+    [TestMethod]
+    [DataRow("""{"fill-antialias":false}""", true)]
+    [DataRow("{}", false)]
+    [DataRow("""{"fill-antialias":false,"fill-translate":[12,8]}""", false)]
+    [DataRow("""{"fill-outline-color":"#ff0000"}""", false)]
+    [DataRow("""{"fill-antialias":false,"fill-opacity":["interpolate",["linear"],["zoom"],14,0.1,15,1]}""", false)]
+    public void FractionalZoomScalesOnlyInvariantSolidFills(string paint, bool reuse)
+    {
+        TileId id = new(14, 4823, 6160);
+        byte[] bytes = new MapboxVectorTileBuilder().AddPolygon("area",
+            [[new(512, 512), new(3584, 512), new(3584, 3584), new(512, 3584)]]).Build();
+        var source = TestVectorTileSource.Create(id, bytes,
+            """{"version":8,"layers":[{"type":"fill","source-layer":"area","paint":""" + paint + "}]}",
+            "{}", [0, 0, 0, 0], 1, 1);
+        var features = VectorTileDecoder.Decode(bytes);
+        using var renderer = CreateRenderer(source, id, 512, 0);
+        using var reference = CreateRenderer(source, id, 512, 0);
+        renderer.AddVectorTileForBenchmark(new(1, id), features, source.StyleAssets);
+        reference.AddVectorTileForBenchmark(new(1, id), features, source.StyleAssets);
+        MapRenderFrame original;
+        using (RenderingEventListener first = new("GeometryStreamUploadTiming"))
+        {
+            original = renderer.CaptureOffscreenFrameForBenchmark();
+            Assert.AreEqual(0, first.Events("GeometryStreamUploadTiming")[^1].Payload[2]);
+        }
+        var center = source.TileCenter;
+        var camera = MapCamera.PanByPixels(center.Longitude, center.Latitude, 14.25, 12, 5);
+        renderer.SetCameraTargetImmediately(camera.Longitude, camera.Latitude, 14.25, 512, 256);
+        reference.SetCameraTargetImmediately(camera.Longitude, camera.Latitude, 14.25, 512, 256);
+        var expected = reference.CaptureOffscreenFrameForBenchmark();
+        using RenderingEventListener events = new("VectorGeometryFrameCacheSummary", "GeometryStreamUploadTiming");
+        var actual = renderer.CaptureOffscreenFrameForBenchmark();
+        Assert.IsFalse(original.Pixels.Span.SequenceEqual(actual.Pixels.Span));
+        AssertPixelsEqual(expected, actual);
+        var polygon = events.Events("VectorGeometryFrameCacheSummary").Single(e => Convert.ToInt32(e.Payload[1]) == 2);
+        Assert.AreEqual(reuse ? 1 : 0, polygon.Payload[2]);
+        if (reuse)
+            Assert.AreEqual(0, events.Events("GeometryStreamUploadTiming")[^1].Payload[2]);
+    }
+
+    [TestMethod]
     [DataRow(0d, true)]
     [DataRow(45d, true)]
     [DataRow(0d, false)]

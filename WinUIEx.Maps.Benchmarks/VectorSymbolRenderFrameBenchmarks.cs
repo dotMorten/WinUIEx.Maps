@@ -111,8 +111,12 @@ public class VectorSymbolRenderFrameBenchmarks
     }
 
     [Benchmark]
-    public long RenderGlyphsAndSpritesWithCameraChange()
+    public long RenderGlyphsAndSpritesWithCameraChange() => Pan(false);
+
+    internal long Pan(bool forceRebuild)
     {
+        if (forceRebuild)
+            _renderer.ClearSymbolFramesForBenchmark();
         _cameraToggle = !_cameraToggle;
         _renderer.SetCameraTargetImmediately(
             _longitude + (_cameraToggle ? 0.000001 : -0.000001),
@@ -127,4 +131,24 @@ public class VectorSymbolRenderFrameBenchmarks
 
     [GlobalCleanup]
     public void Cleanup() => _renderer.Dispose();
+}
+
+[MemoryDiagnoser]
+[RankColumn]
+[BenchmarkCategory("GPU", "Rendering", "Symbols", "VectorTiles")]
+public class PointSymbolPanBenchmarks
+{
+    private readonly VectorSymbolRenderFrameBenchmarks _frame = new() { SymbolsPerTile = 256 };
+
+    [Params(false, true)]
+    public bool ForceRebuild { get; set; }
+
+    [GlobalSetup]
+    public void Setup() => _frame.Setup();
+
+    [Benchmark]
+    public long RenderPan() => _frame.Pan(ForceRebuild);
+
+    [GlobalCleanup]
+    public void Cleanup() => _frame.Cleanup();
 }

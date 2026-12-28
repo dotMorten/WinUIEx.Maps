@@ -28,9 +28,13 @@ The project is `WinUIEx.Maps.Benchmarks`.
 - `VectorRenderFrameBenchmarks` measures steady-state production vector rendering from
   retained GPU line and polygon caches. Fixture parsing, style creation, initial geometry
   preparation, and cache warmup occur in `GlobalSetup`.
+  Its rotation case alternates headings of 2 and 5 degrees at fixed zoom, retaining
+  pixel-width line and outline geometry on eligible flat views. Pitched views rebuild.
   Its fractional-zoom case alternates exact zoom values within one source level to
   exercise zoom-dependent style/geometry invalidation. It excludes tile arrivals and
   Present; do not equate this case with integer-level replacement or displayed FPS.
+- `SolidPolygonZoomBenchmarks` isolates flat, unoutlined New York fills at fractional zoom.
+  The control forces a frame rebuild via a zoom-dependent background with identical opacity.
 - `TrafficLineCompositeBenchmarks` compares direct per-fragment road opacity with uniform
   composited road opacity at 1920x1080, with one/two sources and 1x/4x sampling. It reuses
   embedded urban line geometry with the traffic flow style, not live traffic data. Setup
@@ -39,6 +43,9 @@ The project is `WinUIEx.Maps.Benchmarks`.
 - `VectorSymbolResolutionBenchmarks` measures text/icon style resolution and label
   construction using deterministic generated point features, glyph bitmaps, and a sprite
   atlas at two symbol densities.
+- `TiltedCityBenchmarks` combines New York Z14 lines and polygons with 64 synthetic
+  buildings per tile. It measures completed rotation and fractional zoom frames at
+  60 degrees of pitch after the initial extrusion mesh handoff, without tile arrivals.
 - `VectorExtrusionBenchmarks` compares 64 deterministic building footprints rendered as
   ordinary fills, hidden extrusions, or elevated buildings. Mesh preparation measures
   native roof/wall scratch creation and disposal without GPU upload; completed-frame
@@ -49,11 +56,14 @@ The project is `WinUIEx.Maps.Benchmarks`.
   generated glyph and sprite texture set.
 - `VectorSymbolRenderFrameBenchmarks` measures steady-state collision, texture batching,
   halo/tint shading, and offscreen rendering of generated glyph and icon symbols. It
-  includes both retained steady-state frames and camera-changing frames that force
-  projection/collision preparation. Asset generation, texture upload, and warmup occur in
+  includes both retained steady-state frames and camera-changing frames. Flat point-only
+  pans can reuse collision decisions and reproject in the vertex shader; pitch and line
+  labels still force preparation. Asset generation, texture upload, and warmup occur in
   `GlobalSetup`.
   `LineLabels` selects deterministic line-following labels instead of point labels,
   exercising group construction and line-path projection during camera changes.
+- `PointSymbolPanBenchmarks` compares the same tiny flat pan with and without clearing
+  prepared symbol batches each frame, keeping textures and tile layouts warm.
 - `AnalyticCoverageBenchmarks` compares hard and derivative-based procedural capsule
   coverage using the same instanced symbol draw path and completed-GPU wait. This is an
   offscreen experiment, not production antialiasing for connected lines or polygon meshes;

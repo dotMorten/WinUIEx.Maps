@@ -38,7 +38,6 @@ internal sealed partial class MapRenderer
                 state,
                 fallbackMask,
                 _displayZoom,
-                _displayHeading,
                 _displayPitch,
                 _viewportWidth,
                 _viewportHeight) &&
@@ -56,14 +55,19 @@ internal sealed partial class MapRenderer
                 out double offsetX,
                 out double offsetY) &&
             Math.Abs(offsetX) <= VectorGeometryCachePanLimit &&
-            Math.Abs(offsetY) <= VectorGeometryCachePanLimit)
+            Math.Abs(offsetY) <= VectorGeometryCachePanLimit &&
+            (cached.Heading == _displayHeading ||
+             (!cached.Result.HasRoundGeometry && cached.Result.FallbackInstanceCount == 0 &&
+              cached.MatchesVersions(state, _vectorTileVersion) &&
+              TryRotateVectorFrame(state, cached.RuntimeId, cached.IncludedTiles,
+                  cached.Heading, offsetX, offsetY, out panTransform))))
         {
             bool versionsMatch = cached.MatchesVersions(
                 state,
                 _vectorTileVersion);
             // Recenter both geometry caches while the old frame still has room
             // to pan. A source tile can be wider than the entire reuse margin.
-            if (versionsMatch && CanPrepareFlatPan(state) &&
+            if (versionsMatch && cached.Heading == _displayHeading && CanPrepareFlatPan(state) &&
                 Math.Max(Math.Abs(offsetX), Math.Abs(offsetY)) >= VectorGeometryCachePanLimit / 2)
             {
                 DeferVectorGeometryRebuild(layer, state, fallbackMask);
@@ -539,7 +543,6 @@ internal sealed partial class MapRenderer
             {
                 result.FadedFallbackInstanceCount += instances.Count;
             }
-            result.DrawnFallbackInstanceCount += instances.Count;
             foreach (VisibleTile instance in instances)
             {
                 activeFade |= CollectVectorLineTile(
@@ -677,6 +680,8 @@ internal sealed partial class MapRenderer
             _pitchAnimation.IsActive || tileOpacity < layer.Opacity);
         foreach (VectorTileStyledLine line in resolution.Lines)
         {
+            if (transient && !IsVectorOrderVisible(line.StyleLayerOrder))
+                continue;
             VectorLineStyle rasterStyle =
                 PrepareVectorLineForRasterization(line.Style);
             int triangleCount = AppendVectorTileLineTriangles(
@@ -722,6 +727,7 @@ internal sealed partial class MapRenderer
                     padding, batches, batchOrder);
             }
 
+            MapCamera.ViewportProjection projection = new(heading, pitch, height);
             int triangles = 0, count = 0;
             int segments = line.Points.Length;
             if (segments < 3)
@@ -751,8 +757,8 @@ internal sealed partial class MapRenderer
                 if (count != 0 && previousEnd != clippedStart)
                     Flush();
                 if (count == 0)
-                    projected[count++] = ProjectVectorPoint(clippedStart, tile, width, height, heading, pitch);
-                projected[count++] = ProjectVectorPoint(clippedEnd, tile, width, height, heading, pitch);
+                    projected[count++] = ProjectVectorPoint(clippedStart, tile, width, height, projection);
+                projected[count++] = ProjectVectorPoint(clippedEnd, tile, width, height, projection);
                 previousEnd = clippedEnd;
                 if (clippedEnd != end)
                     Flush();
@@ -1064,14 +1070,14 @@ internal sealed partial class MapRenderer
         int PassCount);
 
     internal static MapScreenPoint[] ProjectVectorLine(
-        IReadOnlyList<VectorTilePoint> points,
+        ReadOnlySpan<VectorTilePoint> points,
         VisibleTile tile,
         double viewportWidth,
         double viewportHeight,
         double heading,
         double pitch)
     {
-        MapScreenPoint[] projected = new MapScreenPoint[points.Count];
+        MapScreenPoint[] projected = new MapScreenPoint[points.Length];
         ProjectVectorLine(
             points,
             tile,
@@ -1084,7 +1090,7 @@ internal sealed partial class MapRenderer
     }
 
     private static void ProjectVectorLine(
-        IReadOnlyList<VectorTilePoint> points,
+        ReadOnlySpan<VectorTilePoint> points,
         VisibleTile tile,
         double viewportWidth,
         double viewportHeight,
@@ -1092,18 +1098,18 @@ internal sealed partial class MapRenderer
         double pitch,
         Span<MapScreenPoint> projected)
     {
-        for (int index = 0; index < points.Count; index++)
+        MapCamera.ViewportProjection projection = new(heading, pitch, viewportHeight);
+        for (int index = 0; index < points.Length; index++)
         {
             projected[index] = ProjectVectorPoint(
                 points[index],
                 tile,
                 viewportWidth,
                 viewportHeight,
-                heading,
-                pitch);
+                projection);
         }
-        if (projected.Length > points.Count)
-            projected[points.Count] = projected[0];
+        if (projected.Length > points.Length)
+            projected[points.Length] = projected[0];
     }
 
     private static MapScreenPoint ProjectVectorPoint(
@@ -1113,27 +1119,18 @@ internal sealed partial class MapRenderer
         double viewportHeight,
         double heading,
         double pitch)
-        => ProjectVectorPoint(
-            point,
-            tile,
-            viewportWidth,
-            viewportHeight,
-            heading,
-            pitch,
-            0,
-            0,
-            VectorTranslateAnchor.Map);
+        => ProjectVectorPoint(point, tile, viewportWidth, viewportHeight,
+            new MapCamera.ViewportProjection(heading, pitch, viewportHeight));
 
     private static MapScreenPoint ProjectVectorPoint(
         VectorTilePoint point,
         VisibleTile tile,
         double viewportWidth,
         double viewportHeight,
-        double heading,
-        double pitch,
-        double translateX,
-        double translateY,
-        VectorTranslateAnchor translateAnchor)
+        in MapCamera.ViewportProjection projection,
+        double translateX = 0,
+        double translateY = 0,
+        VectorTranslateAnchor translateAnchor = VectorTranslateAnchor.Map)
     {
         double x = tile.Left + (point.X * tile.Size) - (viewportWidth / 2);
         double y = tile.Top + (point.Y * tile.Size) - (viewportHeight / 2);
@@ -1142,14 +1139,7 @@ internal sealed partial class MapRenderer
             x += translateX;
             y += translateY;
         }
-        MapCamera.TransformViewportOffset(
-            x,
-            y,
-            heading,
-            pitch,
-            viewportHeight,
-            out x,
-            out y);
+        projection.Transform(x, y, out x, out y);
         if (translateAnchor == VectorTranslateAnchor.Viewport)
         {
             x += translateX;
@@ -1930,6 +1920,7 @@ internal sealed partial class MapRenderer
         private long VectorTileVersion { get; } = vectorTileVersion;
 
         internal double Longitude { get; } = longitude;
+        internal double Heading { get; } = heading;
         internal long RuntimeId { get; } = layer.RuntimeId;
 
         internal double Latitude { get; } = latitude;
@@ -1952,7 +1943,6 @@ internal sealed partial class MapRenderer
             RasterLayerState currentState,
             ulong currentFallbackMask,
             double currentZoom,
-            double currentHeading,
             double currentPitch,
             double currentViewportWidth,
             double currentViewportHeight) =>
@@ -1963,7 +1953,6 @@ internal sealed partial class MapRenderer
             TileZoom == currentState.Scene?.TileZoom &&
             fallbackMask == currentFallbackMask &&
             zoom == currentZoom &&
-            heading == currentHeading &&
             pitch == currentPitch &&
             viewportWidth == currentViewportWidth &&
             viewportHeight == currentViewportHeight;
@@ -2003,8 +1992,9 @@ internal sealed partial class MapRenderer
         internal int GradientLineCount;
         internal int BlurredLineCount;
         internal int MiterLineCount;
+        internal bool HasRoundGeometry;
         internal int FallbackInstanceCount;
-        internal int DrawnFallbackInstanceCount;
+        internal readonly int DrawnFallbackInstanceCount => FallbackInstanceCount - SuppressedFallbackInstanceCount;
         internal int FadedFallbackInstanceCount;
         internal int SuppressedFallbackInstanceCount;
         internal double MaximumFallbackZoomDifference;
@@ -2025,10 +2015,13 @@ internal sealed partial class MapRenderer
             GradientLineCount += other.GradientLineCount;
             BlurredLineCount += other.BlurredLineCount;
             MiterLineCount += other.MiterLineCount;
+            HasRoundGeometry |= other.HasRoundGeometry;
         }
 
         internal void AddAdvancedStyle(VectorLineStyle style)
         {
+            // Round fans are tessellated relative to the viewport axes.
+            HasRoundGeometry |= style.Cap == VectorLineCap.Round || style.Join == VectorLineJoin.Round;
             OffsetLineCount += style.Offset != 0 ? 1 : 0;
             GapLineCount += style.GapWidth > 0 ? 1 : 0;
             GradientLineCount += !style.Gradient.IsDefaultOrEmpty ? 1 : 0;

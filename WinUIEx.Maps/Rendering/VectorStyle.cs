@@ -344,6 +344,16 @@ internal sealed partial class VectorStyleAssets
         return true;
     }
 
+    internal bool CanScalePolygonFrame(double previousZoom, double zoom)
+    {
+        if (!CanReusePolygons(previousZoom, zoom))
+            return false;
+        foreach (var background in _style.BackgroundLayers)
+            if (!background.CanReuseZoom(GetStyleZoom(previousZoom), GetStyleZoom(zoom)))
+                return false;
+        return true;
+    }
+
     internal bool CanReusePolygons(double previousZoom, double zoom)
     {
         previousZoom = GetStyleZoom(previousZoom);
@@ -3571,6 +3581,11 @@ internal sealed class VectorBackgroundStyleLayer(
     VectorStyleExpression backgroundOpacity)
 {
     internal int Order { get; } = order;
+
+    internal bool CanReuseZoom(double previous, double zoom) =>
+        visibility.CanReuseZoom(previous, zoom) &&
+        backgroundColor.CanReuseZoom(previous, zoom) &&
+        backgroundOpacity.CanReuseZoom(previous, zoom);
 
     internal VectorStyleFillResult Evaluate(
         double zoom,

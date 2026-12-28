@@ -34,10 +34,10 @@ public class VectorRenderFrameBenchmarks
     public int Samples { get; set; }
 
     [GlobalSetup]
-    public void Setup()
+    public void Setup() => Setup(VectorTileBenchmarkFixture.Load(Fixture));
+
+    internal void Setup(VectorTileBenchmarkFixture fixture)
     {
-        VectorTileBenchmarkFixture fixture =
-            VectorTileBenchmarkFixture.Load(Fixture);
         _zoom = fixture.Id.Zoom;
         _cameraToggle = false;
         _zoomToggle = false;
@@ -106,6 +106,12 @@ public class VectorRenderFrameBenchmarks
         }
 
         _renderer.RenderOffscreenFrameForBenchmark();
+        if (fixture.StyleAssets.HasExtrusions && !SpinWait.SpinUntil(() =>
+            {
+                _renderer.RenderOffscreenFrameForBenchmark();
+                return _renderer.ExtrusionMeshBytesForTest > 0;
+            }, TimeSpan.FromSeconds(30)))
+            throw new TimeoutException("Building meshes did not become drawable.");
         _renderer.RenderOffscreenFrameForBenchmark();
     }
 
@@ -129,6 +135,16 @@ public class VectorRenderFrameBenchmarks
     }
 
     [Benchmark]
+    public long RenderVectorFrameWithRotationWithoutPresent()
+    {
+        _cameraToggle = !_cameraToggle;
+        _renderer.SetCameraTargetImmediately(
+            _longitude, _latitude, _zoom, Width, Height,
+            targetHeading: _cameraToggle ? 2 : 5, targetPitch: Pitch);
+        return _renderer.RenderOffscreenFrameForBenchmark();
+    }
+
+    [Benchmark]
     [BenchmarkCategory("Zoom")]
     public long RenderVectorFrameWithFractionalZoomWithoutPresent()
     {
@@ -148,4 +164,46 @@ public class VectorRenderFrameBenchmarks
 
     [GlobalCleanup]
     public void Cleanup() => _renderer.Dispose();
+}
+
+[MemoryDiagnoser]
+[RankColumn]
+[BenchmarkCategory("GPU", "Rendering", "VectorTiles", "Zoom")]
+public class SolidPolygonZoomBenchmarks
+{
+    private readonly VectorRenderFrameBenchmarks _frame = new() { Width = 1024, Samples = 1 };
+
+    [Params(false, true)]
+    public bool ForceRebuild { get; set; }
+
+    [GlobalSetup]
+    public void Setup() => _frame.Setup(VectorTileBenchmarkFixture.Load(VectorTileFixture.NewYorkZ14,
+        solidFillsOnly: true, zoomDependentBackground: ForceRebuild));
+
+    [Benchmark]
+    public long RenderFractionalZoom() => _frame.RenderVectorFrameWithFractionalZoomWithoutPresent();
+
+    [GlobalCleanup]
+    public void Cleanup() => _frame.Cleanup();
+}
+
+[MemoryDiagnoser]
+[RankColumn]
+[BenchmarkCategory("GPU", "Rendering", "VectorTiles", "Extrusions")]
+public class TiltedCityBenchmarks
+{
+    private readonly VectorRenderFrameBenchmarks _frame = new() { Width = 1024, Pitch = 60, Samples = 1 };
+
+    [GlobalSetup]
+    public void Setup() => _frame.Setup(VectorTileBenchmarkFixture.Load(VectorTileFixture.NewYorkZ14,
+        buildings: true));
+
+    [Benchmark]
+    public long Rotate() => _frame.RenderVectorFrameWithRotationWithoutPresent();
+
+    [Benchmark]
+    public long Zoom() => _frame.RenderVectorFrameWithFractionalZoomWithoutPresent();
+
+    [GlobalCleanup]
+    public void Cleanup() => _frame.Cleanup();
 }

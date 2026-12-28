@@ -2225,4 +2225,11 @@ internal sealed class MapControlEventSource : EventSource
         if (IsEnabled(EventLevel.Verbose, Keywords.Frames))
             WriteEvent(100, topOnly, hitCount, elapsedMilliseconds);
     }
+
+    [Event(101, Level = EventLevel.Verbose, Keywords = Keywords.VectorTiles | Keywords.Frames)]
+    public void VectorSymbolPanReuse(int batchCount)
+    {
+        if (IsEnabled(EventLevel.Verbose, Keywords.VectorTiles | Keywords.Frames))
+            WriteEvent(101, batchCount);
+    }
 }

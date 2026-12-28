@@ -62,6 +62,12 @@ internal sealed partial class MapRenderer
         }
     }
 
+    internal void ClearSymbolFramesForBenchmark()
+    {
+        lock (RenderLock)
+            ClearVectorSymbolFrameCaches();
+    }
+
     internal void AddVectorTexturesForBenchmark(
         IReadOnlyList<VectorSpriteTextureData> textures)
     {
@@ -185,11 +191,6 @@ internal sealed partial class MapRenderer
                 devicePointer,
                 longitude,
                 latitude,
-                zoom,
-                Heading: 0,
-                Pitch: 0,
-                viewportWidth,
-                viewportHeight,
                 styleAssets.ResolveBackgrounds(zoom),
                 [new VectorLinePreparationTile(
                     visibleTile,

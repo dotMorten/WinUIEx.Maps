@@ -141,7 +141,7 @@ payload inspection is best in PerfView's Events view.
 | 58 | `VectorPolygonRenderBatch` | Verbose/Tiles+VectorTiles | style-resolved polygon candidates, visible tessellated triangles, evaluation failures, replaced coverage or distant finer fallback suppression, and draw calls |
 | 59 | `VectorGeometryFallbackOpacitySummary` | Verbose/Tiles+VectorTiles | retained line or polygon opacity during replacement; coarser coverage remains across skipped zoom levels, polygons until eligible replacements are opaque and lines crossfading with readiness; nearer cached ancestors can replace older coverage |
 | 60 | `VectorLineSymbolPlacementSummary` | Verbose/Icons+VectorTiles | line-following icon and glyph components resolved from tile geometry, successfully projected along screen-space paths, and drawn after collision suppression |
-| 61 | `VectorGeometryFrameCacheSummary` | Verbose/Tiles+VectorTiles | GPU line or polygon frame geometry built or reused for flat or projective panning, with retained vertex and native-buffer byte counts |
+| 61 | `VectorGeometryFrameCacheSummary` | Verbose/Tiles+VectorTiles | GPU line or polygon frame geometry built or reused for panning, flat rotation (47), or flat zoom of invariant solid fills, with retained vertex and native-buffer byte counts |
 | 62 | `VectorGeometryDeferredRebuildSummary` | Verbose/Tiles+VectorTiles | whole-scene line or polygon rebuild deferred during active panning while newly available tiles are rendered incrementally, with pending tile count and translated cache offset |
 | 63 | `VectorGeometryPreparationSummary` | Informational/Tiles+VectorTiles | background line/polygon vertex preparation accepted or discarded, separating CPU preparation from immutable GPU-buffer creation |
 | 64 | `VectorLabelTextureReadinessSummary` | Verbose/Icons+VectorTiles | whole labels and glyphs withheld until every texture required by each label is available |
@@ -180,6 +180,7 @@ payload inspection is best in PerfView's Events view.
 | 98 | `VectorExtrusionMeshReuse` | Verbose/VectorTiles+Device | unique active tiles built and reused at accepted extrusion frame handoff, plus retained fallback draw batches, including split clips |
 | 99 | `VectorPointGlyphExpansion` | Verbose/VectorTiles+Icons | projected multi-glyph point runs, their candidate glyphs, and glyphs expanded into drawable placements after readiness and collision checks; emitted on symbol frame builds only |
 | 100 | `IdentifyQuery` | Verbose/Frames | single-hit flag, unique hit count and elapsed worker milliseconds including query-only preparation; excludes queue time, UI coordinate conversion and attribute access. No coordinates, IDs or feature data. |
+| 101 | `VectorSymbolPanReuse` | Verbose/VectorTiles+Frames | prepared batches translated by the vertex shader during a flat pan with unchanged point collision candidates; excludes stationary replays and CPU rebuilds |
 
 ### Frame-time investigations
 
@@ -198,6 +199,9 @@ Protection tests resident keys against wrapped target and displayed bounds, with
 materializing the stale grid. A protected set above the soft budget can be legitimate.
 For 3D pans, compare 98 with 94: unchanged tiles reuse their tile-local meshes and
 horizontal wraps share buffers. Empty tile results count as built or reused too.
+During rotation, zoom or tilt, a building-only refresh reports zero line and polygon
+vertices in 63 alongside 98. It does not replace the ground caches. Animated ground
+passes omit geometry outside the current extrusion style-order interval.
 Fallback batches can share a mesh, so their count is not a memory multiplier.
 Canceled preparations do not emit 98. Mesh ownership is limited to the accepted
 frame's active and uncovered fallback tiles; there is no separate history cache.

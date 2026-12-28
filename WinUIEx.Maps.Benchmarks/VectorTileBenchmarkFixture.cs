@@ -31,7 +31,8 @@ internal sealed record VectorTileBenchmarkFixture(
         return buffer.ToArray();
     }
 
-    internal static VectorTileBenchmarkFixture Load(VectorTileFixture fixture)
+    internal static VectorTileBenchmarkFixture Load(VectorTileFixture fixture, bool solidFillsOnly = false,
+        bool zoomDependentBackground = false, bool buildings = false)
     {
         TileId id = fixture switch
         {
@@ -43,7 +44,13 @@ internal sealed record VectorTileBenchmarkFixture(
         };
         byte[] encoded = LoadEncoded(fixture);
         VectorTileFeatureCollection features = VectorTileDecoder.Decode(encoded);
-        byte[] styleJson = CreateStyle(features);
+        byte[] styleJson = CreateStyle(features, solidFillsOnly, zoomDependentBackground, buildings);
+        if (buildings)
+        {
+            List<VectorTileFeature> mixed = [.. features.Features];
+            VectorExtrusionBenchmarks.AddBuildings(mixed);
+            features = new(mixed.ToArray());
+        }
         VectorStyleAssets styleAssets = VectorStyleAssets.CreateForTest(
             MapStyle.Road,
             styleJson,
@@ -58,7 +65,8 @@ internal sealed record VectorTileBenchmarkFixture(
             styleAssets);
     }
 
-    private static byte[] CreateStyle(VectorTileFeatureCollection features)
+    private static byte[] CreateStyle(VectorTileFeatureCollection features, bool solidFillsOnly,
+        bool zoomDependentBackground, bool buildings)
     {
         StringBuilder layers = new();
         int order = 0;
@@ -77,9 +85,10 @@ internal sealed record VectorTileBenchmarkFixture(
                 layers.Append(
                     $"{{\"id\":\"fill-{order++}\",\"type\":\"fill\"," +
                     $"\"source\":\"microsoft.base\",\"source-layer\":{encodedName}," +
-                    "\"paint\":{\"fill-color\":\"#739b68\",\"fill-opacity\":0.65}}");
+                    "\"paint\":{" + (solidFillsOnly ? "\"fill-antialias\":false," : "") +
+                    "\"fill-color\":\"#739b68\",\"fill-opacity\":0.65}}");
             }
-            if (sourceLayer.Any(feature =>
+            if (!solidFillsOnly && sourceLayer.Any(feature =>
                 feature.GeometryType is
                     VectorTileGeometryType.LineString or
                     VectorTileGeometryType.MultiLineString))
@@ -92,6 +101,16 @@ internal sealed record VectorTileBenchmarkFixture(
             }
         }
 
+        if (buildings)
+        {
+            AppendSeparator(layers);
+            layers.Append("""
+                {"id":"buildings","source":"microsoft.base","source-layer":"building",
+                 "type":"fill-extrusion","paint":{"fill-extrusion-color":"#c7bda9","fill-extrusion-height":50}}
+                """);
+        }
+        // Identical pixels, but the control must reevaluate its background at each zoom.
+        string opacity = zoomDependentBackground ? """["interpolate",["linear"],["zoom"],0,1,24,1]""" : "1";
         return Encoding.UTF8.GetBytes(
             $$"""
             {
@@ -106,7 +125,7 @@ internal sealed record VectorTileBenchmarkFixture(
                 {
                   "id": "background",
                   "type": "background",
-                  "paint": { "background-color": "#eef1f4" }
+                  "paint": { "background-color": "#eef1f4", "background-opacity": {{opacity}} }
                 }{{(layers.Length == 0 ? string.Empty : ",")}}
                 {{layers}}
               ]

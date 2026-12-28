@@ -256,15 +256,21 @@ internal sealed partial class MapRenderer
             _viewportWidth,
             _viewportHeight,
             Volatile.Read(ref _textScaleFactor));
+        Vector2 pan = default;
         if (_vectorSymbolFrameCaches.TryGetValue(
                 layer.RuntimeId,
                 out PreparedVectorSymbolFrame? cachedFrame) &&
-            cachedFrame.Key == cacheKey)
+            (cachedFrame.Key == cacheKey ||
+             (canEnumerateActiveScene && state.FallbackTileZooms.Count == 0 &&
+              cachedFrame.PanWindow.Enabled &&
+              cachedFrame.TryProject(cacheKey, CreateCurrentRasterScene(state.Scene.TileZoom), out pan))))
         {
+            if (pan != default)
+                MapControlEventSource.Log.VectorSymbolPanReuse(cachedFrame.Batches.Length);
             DrawPreparedVectorBatches(
                 context,
                 cachedFrame.Batches,
-                ref cachedFrame.RenderResult);
+                pan);
             LogVectorRenderResult(layer.Style, cachedFrame.RenderResult);
             return false;
         }
@@ -283,6 +289,8 @@ internal sealed partial class MapRenderer
         {
             cachedLevels.Add(state.Scene.TileZoom);
         }
+        workspace.Projection.PanWindow = cachedLevels.Count == 0 && _displayPitch == 0
+            ? new SymbolPanWindow(MapCamera.LabelCollisionMargin) : default;
 
         bool activeFade = CollectCachedVectorLevels(
             layer,
@@ -369,7 +377,7 @@ internal sealed partial class MapRenderer
         PreparedVectorSymbolBatch[] batches = PrepareVectorBatches(
             workspace.DrawablePlacements,
             ref renderResult);
-        DrawPreparedVectorBatches(context, batches, ref renderResult);
+        DrawPreparedVectorBatches(context, batches, default);
         renderResult.FadingLabelCount = fadingLabelCount;
         renderResult.FadingGlyphCount = fadingGlyphCount;
         LogVectorRenderResult(layer.Style, renderResult);
@@ -379,6 +387,10 @@ internal sealed partial class MapRenderer
                 new PreparedVectorSymbolFrame(
                     workspace,
                     cacheKey,
+                    workspace.Projection.PanWindow,
+                    workspace.Projection.PanWindow.Enabled
+                        ? MapCamera.GetTileBounds(activeScene!, activeScene!.TileZoom, MapCamera.LabelCollisionMargin)
+                        : default,
                     batches,
                     renderResult);
         }
@@ -821,7 +833,7 @@ internal sealed partial class MapRenderer
     private unsafe void DrawPreparedVectorBatches(
         IntPtr context,
         IReadOnlyList<PreparedVectorSymbolBatch> batches,
-        ref VectorRenderResult renderResult)
+        Vector2 pan)
     {
         if (batches.Count == 0)
         {
@@ -836,7 +848,8 @@ internal sealed partial class MapRenderer
             (uint)Marshal.SizeOf<TileVertex>(),
             _iconInstanceBufferPointer,
             (uint)Marshal.SizeOf<IconInstance>());
-        SetVertexShader(context, _iconVertexShaderPointer);
+        SetVertexShader(context, _iconVertexShaderPointer, _constantBufferPointer);
+        Vector4 transform = new(1, 1, pan.X, pan.Y);
 
         for (int start = 0; start < batches.Count;)
         {
@@ -856,13 +869,13 @@ internal sealed partial class MapRenderer
                 {
                     if (batches[index].Paint.HaloColor.W > 0)
                     {
-                        DrawPreparedVectorBatch(context, batches[index], haloPass: true);
+                        DrawPreparedVectorBatch(context, batches[index], transform, haloPass: true);
                     }
                 }
             }
             for (int index = start; index < end; index++)
             {
-                DrawPreparedVectorBatch(context, batches[index], haloPass: false);
+                DrawPreparedVectorBatch(context, batches[index], transform, haloPass: false);
             }
             start = end;
         }
@@ -871,6 +884,7 @@ internal sealed partial class MapRenderer
     private unsafe void DrawPreparedVectorBatch(
         IntPtr context,
         PreparedVectorSymbolBatch batch,
+        Vector4 transform,
         bool haloPass)
     {
         if (!_iconTextures.TryGetValue(
@@ -882,7 +896,7 @@ internal sealed partial class MapRenderer
         texture.MarkUsed();
         TileConstants layerConstants = batch.Kind == VectorSymbolKind.Text
             ? new TileConstants(
-                new Vector4(1, 1, 0, 0),
+                transform,
                 batch.Paint.Color,
                 batch.Paint.HaloColor,
                 new Vector4(
@@ -892,13 +906,13 @@ internal sealed partial class MapRenderer
                     haloPass ? 1 : 0))
             : batch.IconPaint.Circle is { } circle
             ? new TileConstants(
-                new Vector4(1, 1, 0, 0), circle.Color, circle.StrokeColor,
+                transform, circle.Color, circle.StrokeColor,
                 new Vector4((float)batch.Opacity,
                     (float)(circle.Radius / circle.Diameter),
                     (float)((circle.Radius + circle.StrokeWidth) / circle.Diameter),
                     -1 - (float)(circle.Blur * circle.Radius / circle.Diameter)))
             : new TileConstants(
-                new Vector4(1, 1, 0, 0),
+                transform,
                 batch.IconPaint.Color,
                 new Vector4(1, 0, 1, 0),
                 new Vector4(
@@ -964,6 +978,8 @@ internal sealed partial class MapRenderer
         VectorSymbolProjectionWorkspace workspace)
     {
         IReadOnlyList<VectorTileSymbol> symbols = data.Symbols;
+        if (data.LineGroups.Length != 0)
+            workspace.PanWindow = default;
         long projectedGroupId = long.MinValue;
         double projectedX = double.NaN;
         double projectedY = double.NaN;
@@ -986,7 +1002,7 @@ internal sealed partial class MapRenderer
                     var circle = PrepareProjectedCircle(symbol, tile, viewportWidth, viewportHeight,
                         heading, pitch, out double x, out double y, out var perspective);
                     if (AddProjectedPointSymbolAtAnchor(circle, viewportWidth, viewportHeight, x, y,
-                        projected, perspective))
+                        projected, ref workspace.PanWindow, perspective))
                         visiblePointGroups.Add((groupId, symbol.StyleLayerOrder));
                     continue;
                 }
@@ -1013,7 +1029,7 @@ internal sealed partial class MapRenderer
                     viewportHeight,
                     anchorX,
                     anchorY,
-                    projected))
+                    projected, ref workspace.PanWindow))
                 {
                     visiblePointGroups.Add((groupId, symbol.StyleLayerOrder));
                 }
@@ -1194,6 +1210,7 @@ internal sealed partial class MapRenderer
         double x,
         double y,
         List<VectorSymbolPlacement> projected,
+        ref SymbolPanWindow window,
         Vector3 circlePerspective = default)
     {
         double left = x - (symbol.Width / 2) + symbol.OffsetX;
@@ -1220,7 +1237,8 @@ internal sealed partial class MapRenderer
             AvoidEdges: symbol.AvoidEdges,
             Run: symbol.Glyphs is null ? default : new(symbol.Glyphs, symbol.GlyphScale, x, y),
             CirclePerspective: circlePerspective);
-        bool visible = IntersectsVectorSymbolCollisionArea(placement, viewportWidth, viewportHeight);
+        GetVectorSymbolBounds(placement, out double minX, out double minY, out double maxX, out double maxY);
+        bool visible = window.Intersects(minX, minY, maxX, maxY, viewportWidth, viewportHeight);
         if (visible && symbol.Glyphs is { } glyphs)
         {
             // A multiline label can straddle a viewport corner without any ink inside.
@@ -1228,10 +1246,8 @@ internal sealed partial class MapRenderer
             foreach (var glyph in glyphs)
             {
                 var bounds = placement.Run.Project(glyph);
-                if (bounds.Left + bounds.Width > -MapCamera.LabelCollisionMargin &&
-                    bounds.Top + bounds.Height > -MapCamera.LabelCollisionMargin &&
-                    bounds.Left < viewportWidth + MapCamera.LabelCollisionMargin &&
-                    bounds.Top < viewportHeight + MapCamera.LabelCollisionMargin)
+                if (window.Intersects(bounds.Left, bounds.Top, bounds.Left + bounds.Width,
+                    bounds.Top + bounds.Height, viewportWidth, viewportHeight))
                 {
                     visible = true;
                     break;
@@ -1243,15 +1259,27 @@ internal sealed partial class MapRenderer
         return visible;
     }
 
-    private static bool IntersectsVectorSymbolCollisionArea(
-        VectorSymbolPlacement placement, double viewportWidth, double viewportHeight)
+    // Flat pans translate all collision rectangles equally. Bound reuse by the nearest
+    // overscan crossing, including rejected points that could enter and displace a label.
+    internal struct SymbolPanWindow(double limit)
     {
-        GetVectorSymbolBounds(placement, out double left, out double top,
-            out double right, out double bottom);
-        return right > -MapCamera.LabelCollisionMargin &&
-            bottom > -MapCamera.LabelCollisionMargin &&
-            left < viewportWidth + MapCamera.LabelCollisionMargin &&
-            top < viewportHeight + MapCamera.LabelCollisionMargin;
+        private double _x = limit, _y = limit;
+        internal readonly bool Enabled => _x > 0 || _y > 0;
+        internal readonly bool Allows(double x, double y) =>
+            (x == 0 || Math.Abs(x) < _x) && (y == 0 || Math.Abs(y) < _y);
+
+        internal bool Intersects(double left, double top, double right, double bottom, double width, double height)
+        {
+            const double margin = MapCamera.LabelCollisionMargin;
+            double dx = Math.Min(right + margin, width + margin - left);
+            double dy = Math.Min(bottom + margin, height + margin - top);
+            if (Enabled)
+            {
+                _x = Math.Min(_x, Math.Abs(dx));
+                _y = Math.Min(_y, Math.Abs(dy));
+            }
+            return dx > 0 && dy > 0;
+        }
     }
 
     private static void AddProjectedLineSymbols(
@@ -2234,6 +2262,7 @@ internal sealed partial class MapRenderer
         // Mesh identity must survive a worker handoff without rooting evicted tile data.
         private object? _extrusionIdentity;
         internal object ExtrusionIdentity => _extrusionIdentity ??= new();
+        internal VectorStyleAssets StyleAssets => styleAssets;
 
         internal VectorExtrusionResolution ResolveExtrusions(double zoom) =>
             styleAssets.ResolveExtrusions(features, zoom);
@@ -2738,12 +2767,29 @@ internal sealed partial class MapRenderer
     private sealed class PreparedVectorSymbolFrame(
         VectorSymbolRenderWorkspace workspace,
         VectorSymbolRenderCacheKey key,
+        SymbolPanWindow panWindow,
+        MapCamera.TileBounds bounds,
         PreparedVectorSymbolBatch[] batches,
         VectorRenderResult renderResult) : IDisposable
     {
         internal VectorSymbolRenderCacheKey Key { get; } = key;
+        internal SymbolPanWindow PanWindow { get; } = panWindow;
         internal PreparedVectorSymbolBatch[] Batches { get; } = batches;
         internal VectorRenderResult RenderResult = renderResult;
+
+        internal bool TryProject(VectorSymbolRenderCacheKey current, MapScene scene, out Vector2 pan)
+        {
+            pan = default;
+            if (Key != (current with { Longitude = Key.Longitude, Latitude = Key.Latitude }) ||
+                Math.Abs(current.Longitude - Key.Longitude) > 180 ||
+                bounds != MapCamera.GetTileBounds(scene, scene.TileZoom, MapCamera.LabelCollisionMargin) ||
+                !TryGetVectorPanOffset(Key.Longitude, Key.Latitude, current.Longitude, current.Latitude,
+                    current.Zoom, current.Heading, current.ViewportWidth, current.ViewportHeight,
+                    out double x, out double y) || !PanWindow.Allows(x, y))
+                return false;
+            pan = new((float)(2 * x / current.ViewportWidth), (float)(-2 * y / current.ViewportHeight));
+            return true;
+        }
 
         public void Dispose() => workspace.ReturnPreparedVectorBatches(Batches);
     }
@@ -2911,6 +2957,7 @@ internal sealed partial class MapRenderer
 
     internal sealed class VectorSymbolProjectionWorkspace
     {
+        internal SymbolPanWindow PanWindow;
         internal HashSet<(long GroupId, int StyleLayerOrder)> VisiblePointGroups { get; } = [];
         internal List<VectorSymbolPlacement> Candidate { get; } = [];
 
