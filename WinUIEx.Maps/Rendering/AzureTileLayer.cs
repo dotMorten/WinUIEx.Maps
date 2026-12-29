@@ -1049,7 +1049,7 @@ internal sealed partial class AzureTileAcquisitionSession : RasterTileAcquisitio
             request.Headers.TryAppendWithoutValidation("subscription-key", token);
         }
         request.Headers.Accept.ParseAdd(acceptMediaType);
-        request.Headers.UserAgent.ParseAdd("WinUIEx.Maps/1.0");
+        request.Headers.UserAgent.ParseAdd(MapUserAgent.Default);
         if (revalidate)
         {
             // Live overlays keep stable service URLs but must not reuse a fresh cached frame.

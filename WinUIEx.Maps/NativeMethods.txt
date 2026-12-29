@@ -42,3 +42,4 @@ SelectObject
 GetGlyphOutlineW
 DeleteObject
 DeleteDC
+GetCurrentPackageFullName

@@ -206,7 +206,7 @@ internal static class CustomTileHttp
         request.Headers.Accept.ParseAdd(acceptMediaType);
         if (!request.Headers.ContainsKey("User-Agent"))
         {
-            request.Headers.UserAgent.ParseAdd("WinUIEx.Maps/1.0");
+            request.Headers.UserAgent.ParseAdd(MapUserAgent.Default);
         }
     }
 
