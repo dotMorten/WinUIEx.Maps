@@ -22,8 +22,8 @@ internal sealed partial class MapRenderer
             ? _keys.Contains(keyed.QueryKey) : _features.Contains(feature);
     }
 
-    private static void BuildIdentifySymbols(IdentifyFrame frame, IdentifyLayer layer, MapScene scene,
-        NonTextFeatures? drawn, CancellationToken token)
+    private static void BuildIdentifySymbols(IdentifyFrame frame, IdentifyFrame labels, IdentifyLayer layer,
+        MapScene scene, NonTextFeatures? drawn, List<LabelCollisionRectangle> higherLabels, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (layer.Textures.Count == 0 || !layer.Tiles.Any(t => t.Symbols.Symbols.Length != 0))
@@ -49,7 +49,8 @@ internal sealed partial class MapRenderer
         token.ThrowIfCancellationRequested();
         FindIncompleteLabelGroups(workspace.Placements, layer.Textures.ContainsKey,
             workspace.IncompleteLabelGroups, out _);
-        ResolveLabelCollisions(workspace.Placements, workspace.IncompleteLabelGroups, workspace);
+        List<LabelCollisionRectangle> blockers = [];
+        ResolveLabelCollisions(workspace.Placements, workspace.IncompleteLabelGroups, workspace, higherLabels, blockers);
         foreach (var tile in workspace.DrawTiles)
         {
             token.ThrowIfCancellationRequested();
@@ -78,18 +79,29 @@ internal sealed partial class MapRenderer
             ExcludeAnnotationLabels(workspace.DrawablePlacements, owners, drawn, layer.Textures,
                 layer.Surface, token);
         if (workspace.DrawablePlacements.Count == 0)
+        {
+            higherLabels.AddRange(blockers);
             return;
+        }
 
         SymbolIdentifySource source = new(layer.Surface, layer.Samples);
+        SymbolIdentifySource? text = null;
         foreach (var (placement, halo) in IdentifySymbolDrawOrder(workspace.DrawablePlacements, token))
         {
             token.ThrowIfCancellationRequested();
             long group = placement.SymbolGroupId;
             if (owners[(int)(group < 0 ? ~group : group)] is { } feature &&
                 layer.Textures.TryGetValue(placement.TextureId, out var pixels))
-                source.Add(feature, placement, pixels, halo);
+            {
+                var target = workspace.IsStandalone(placement)
+                    ? text ??= new(layer.Surface, layer.Samples) : source;
+                target.Add(feature, placement, pixels, halo);
+            }
         }
         frame.Add(source);
+        if (text is not null)
+            labels.Add(text);
+        higherLabels.AddRange(blockers);
     }
 
     internal static void ExcludeAnnotationLabels(List<VectorSymbolPlacement> placements,

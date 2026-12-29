@@ -85,6 +85,12 @@ restriction is ignored. This prevents city names and other labels from losing in
 letters or disappearing at tile edges as the map zooms or rotates. Viewport clipping and
 the style's overlap, placement, and priority rules still apply.
 
+Standalone point and line text draws above all tile layers, including opaque overlays,
+but below map elements. When standalone labels collide, later layers take priority over
+earlier ones, including the Azure base map. Icons, circles, and text grouped with an
+icon (such as a road shield) stay in their original layer. Labels baked into raster
+images cannot be separated. Use `MapStyle.Blank` when replacing the entire base map.
+
 When zooming into unloaded areas, cached coarse fills and roads remain visible until
 replacement coverage arrives. Previously drawn fallback geometry retains its last drawable
 styling, while active tiles continue evaluating styles at the current zoom. Tile loading

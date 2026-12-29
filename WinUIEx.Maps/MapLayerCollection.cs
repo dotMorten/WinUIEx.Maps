@@ -8,7 +8,8 @@ namespace WinUIEx.Maps;
 /// Provides an observable, identity-unique collection that defines map-layer draw order.
 /// </summary>
 /// <remarks>
-/// The first layer is rendered bottom-most. Null entries and duplicate layer references
+/// The first layer is bottom-most within each rendering pass (tile content, standalone
+/// vector labels, then map elements). Null entries and duplicate layer references
 /// are rejected. Once attached, mutate the collection on the owning
 /// <see cref="MapControl"/>'s UI thread. Use <see cref="AddRange"/> and
 /// <see cref="RemoveRange"/> for bulk changes so the control republishes its ordered layer

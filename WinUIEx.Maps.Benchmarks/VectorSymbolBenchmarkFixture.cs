@@ -10,7 +10,7 @@ internal sealed record VectorSymbolBenchmarkFixture(
 {
     private const string FontStack = "BenchmarkFont";
 
-    internal static VectorSymbolBenchmarkFixture Create(int symbolCount, bool lineLabels = false)
+    internal static VectorSymbolBenchmarkFixture Create(int symbolCount, bool lineLabels = false, bool standalone = false)
     {
         if (symbolCount <= 0)
         {
@@ -20,7 +20,7 @@ internal sealed record VectorSymbolBenchmarkFixture(
         byte[] spritePixels = CreateSpritePixels(20, 20);
         VectorStyleAssets styleAssets = VectorStyleAssets.CreateForTest(
             MapStyle.Road,
-            CreateStyle(lineLabels),
+            CreateStyle(lineLabels, standalone),
             """
             {
               "marker": {
@@ -84,7 +84,7 @@ internal sealed record VectorSymbolBenchmarkFixture(
         return new VectorTileFeatureCollection(features);
     }
 
-    private static byte[] CreateStyle(bool lineLabels) => Encoding.UTF8.GetBytes(
+    private static byte[] CreateStyle(bool lineLabels, bool standalone) => Encoding.UTF8.GetBytes(
         $$"""
         {
           "version": 8,
@@ -101,7 +101,7 @@ internal sealed record VectorSymbolBenchmarkFixture(
             "source-layer": "poi",
             "layout": {
               "symbol-placement": "{{(lineLabels ? "line" : "point")}}",
-              "icon-image": "marker",
+              {{(standalone ? "" : "\"icon-image\": \"marker\",")}}
               "icon-size": 1,
               "text-field": "{name}",
               "text-font": ["{{FontStack}}"],

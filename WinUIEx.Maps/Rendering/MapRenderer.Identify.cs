@@ -34,12 +34,16 @@ internal sealed partial class MapRenderer
         internal MapIconSnapshot[] Icons = [];
         internal MapGeometrySnapshot[] Geometries = [];
         internal IdentifyFrame? Frame;
+        internal IdentifyFrame? Labels;
     }
 
     private readonly record struct IdentifyKey(MapScene Scene, long Plan, long Tiles,
         long Textures, double TextScale, RenderSurfaceSize Surface, int Samples, int Epoch);
 
-    private sealed record IdentifySnapshot(IdentifyKey Key, List<IdentifyLayer> Layers);
+    private sealed record IdentifySnapshot(IdentifyKey Key, List<IdentifyLayer> Layers)
+    {
+        internal List<LabelCollisionRectangle> HigherLabels { get; } = [];
+    }
 
     internal async Task<IdentifyQuery> IdentifyAsync(double x, double y, bool topOnly,
         double tolerance = 1, CancellationToken token = default)
@@ -110,13 +114,29 @@ internal sealed partial class MapRenderer
                     BuildIdentifyGeometry(frame, layer, snapshot.Key.Scene, drawn, token);
                     BuildIdentifyExtrusions(frame, layer, snapshot.Key.Scene, drawn, token);
                     frame.FinishGeometry();
-                    BuildIdentifySymbols(frame, layer, snapshot.Key.Scene, drawn, token);
+                    IdentifyFrame labels = new(layer.Layer.LayerIndex);
+                    BuildIdentifySymbols(frame, labels, layer, snapshot.Key.Scene, drawn, snapshot.HigherLabels, token);
+                    layer.Labels = labels;
                 }
                 layer.Frame = frame;
             }
-            layer.Frame.Query(x, y, tolerance, layer.Surface, ref query, token);
+            query.Pass = layer.Layer.Kind == LayerRenderKind.MapElements ? IdentifyPass.Elements : IdentifyPass.Labels;
+            (layer.Labels ?? layer.Frame).Query(x, y, tolerance, layer.Surface, ref query, token);
             if (query.Finished)
                 break;
+        }
+        if (!query.Finished)
+        {
+            // Every vector layer now has its own immutable hit index.
+            snapshot.HigherLabels.Clear();
+            query.Pass = IdentifyPass.Ground;
+            foreach (var layer in snapshot.Layers)
+            {
+                if (layer.Layer.Kind != LayerRenderKind.MapElements)
+                    layer.Frame!.Query(x, y, tolerance, layer.Surface, ref query, token);
+                if (query.Finished)
+                    break;
+            }
         }
         query.Finish();
         token.ThrowIfCancellationRequested();
@@ -162,6 +182,9 @@ internal sealed partial class MapRenderer
                 continue;
             snapshot.Layers.Add(input);
         }
+        // Stable partition: elements cover every label, regardless of collection index.
+        snapshot = snapshot with { Layers = snapshot.Layers.OrderByDescending(
+            input => input.Layer.Kind == LayerRenderKind.MapElements).ToList() };
         owner.Cache = cacheable ? new(snapshot) : null;
         return snapshot;
     }

@@ -587,88 +587,126 @@ internal sealed partial class MapRenderer : DirectXRenderer
         int accessibilityStyle = 0;
         long accessibilitySceneVersion = 0;
         bool usedLineComposite = false;
-        for (int planIndex = 0; planIndex < plan.Length; planIndex++)
+        try
         {
-            LayerRenderSnapshot layer = plan[planIndex];
-            if (!layer.IsVisible || layer.Opacity <= 0 || layer.RasterOverlayParentId != 0)
+            // Resolve higher layers first. The base waits for its hybrid raster
+            // fallback pass before preparing its own symbols.
+            long prepareStart = traceFrame ? Stopwatch.GetTimestamp() : 0;
+            for (int i = plan.Length - 1; i > 0; i--)
             {
-                continue;
+                var upper = plan[i];
+                if (upper.IsVisible && upper.Opacity > 0 && upper.RasterOverlayParentId == 0 &&
+                    upper.Kind is LayerRenderKind.VectorPoints or LayerRenderKind.HybridTiles)
+                    hasRasterFade |= PrepareVectorPointLayer(plan, i);
             }
-            if (layer.Kind == LayerRenderKind.RasterTiles ||
-                (layer.Kind == LayerRenderKind.HybridTiles &&
-                 layer.Style != (int)MapStyle.RoadShadedRelief))
+            if (traceFrame)
+                symbolTicks += Stopwatch.GetTimestamp() - prepareStart;
+            int nextPass = _symbolPasses.Count - 1;
+            for (int planIndex = 0; planIndex < plan.Length; planIndex++)
             {
-                long stageStart = traceFrame ? Stopwatch.GetTimestamp() : 0;
-                SetBlendState(context, _blendStatePointer);
-                SetInputLayout(context, _inputLayoutPointer);
-                SetVertexBuffer(
-                    context,
-                    _vertexBufferPointer,
-                    (uint)Marshal.SizeOf<TileVertex>());
-                SetIndexBuffer(context, _indexBufferPointer);
-                SetVertexShader(
-                    context,
-                    _vertexShaderPointer,
-                    _constantBufferPointer);
-                hasRasterFade |= DrawRasterTileLayer(context, layer);
-                if (traceFrame)
+                LayerRenderSnapshot layer = plan[planIndex];
+                if (!layer.IsVisible || layer.Opacity <= 0 || layer.RasterOverlayParentId != 0)
                 {
-                    rasterTicks += Stopwatch.GetTimestamp() - stageStart;
+                    continue;
                 }
-            }
-            if (layer.Kind is
-                LayerRenderKind.VectorPoints or LayerRenderKind.HybridTiles)
-            {
-                long stageStart = traceFrame ? Stopwatch.GetTimestamp() : 0;
-                bool hasExtrusions = _rasterLayers.TryGetValue(layer.RuntimeId, out var extrusionSource) &&
-                    extrusionSource.VectorStyleAssets?.HasExtrusions == true;
-                if (hasExtrusions)
-                    hasRasterFade |= DrawVectorExtrudedLayer(context, layer, extrusionSource!);
-                else if (layer.LineCompositeOpacity >= 1)
-                    hasRasterFade |= DrawVectorPolygonLayer(context, layer);
-                if (traceFrame)
+                if (layer.Kind == LayerRenderKind.RasterTiles ||
+                    (layer.Kind == LayerRenderKind.HybridTiles &&
+                     layer.Style != (int)MapStyle.RoadShadedRelief))
                 {
-                    long end = Stopwatch.GetTimestamp();
-                    polygonTicks += end - stageStart;
-                    stageStart = end;
-                }
-                if (!hasExtrusions && layer.LineCompositeOpacity < 1)
-                {
-                    if (planIndex == 0 || plan[planIndex - 1].LayerIndex != layer.LayerIndex ||
-                        plan[planIndex - 1].LineCompositeOpacity >= 1)
+                    long stageStart = traceFrame ? Stopwatch.GetTimestamp() : 0;
+                    SetBlendState(context, _blendStatePointer);
+                    SetInputLayout(context, _inputLayoutPointer);
+                    SetVertexBuffer(
+                        context,
+                        _vertexBufferPointer,
+                        (uint)Marshal.SizeOf<TileVertex>());
+                    SetIndexBuffer(context, _indexBufferPointer);
+                    SetVertexShader(
+                        context,
+                        _vertexShaderPointer,
+                        _constantBufferPointer);
+                    hasRasterFade |= DrawRasterTileLayer(context, layer);
+                    if (traceFrame)
                     {
-                        hasRasterFade |= DrawCompositedTrafficLines(context, plan, planIndex, out bool used);
-                        usedLineComposite |= used;
+                        rasterTicks += Stopwatch.GetTimestamp() - stageStart;
                     }
                 }
-                else if (!hasExtrusions)
+                if (layer.Kind is
+                    LayerRenderKind.VectorPoints or LayerRenderKind.HybridTiles)
                 {
-                    hasRasterFade |= DrawVectorLineLayer(context, layer);
-                }
-                if (traceFrame)
-                {
-                    long end = Stopwatch.GetTimestamp();
-                    lineTicks += end - stageStart;
-                    stageStart = end;
-                }
-                hasRasterFade |= DrawVectorPointLayer(context, layer);
-                if (traceFrame)
-                {
-                    symbolTicks += Stopwatch.GetTimestamp() - stageStart;
-                }
-                if (updateAccessibility)
-                {
-                    CollectVectorAccessibilityFeatures(
-                        layer,
-                        accessibilityFeatures,
-                        ref accessibilitySceneVersion);
-                    accessibilityStyle = layer.Style;
+                    long stageStart = traceFrame ? Stopwatch.GetTimestamp() : 0;
+                    bool hasExtrusions = _rasterLayers.TryGetValue(layer.RuntimeId, out var extrusionSource) &&
+                        extrusionSource.VectorStyleAssets?.HasExtrusions == true;
+                    if (hasExtrusions)
+                        hasRasterFade |= DrawVectorExtrudedLayer(context, layer, extrusionSource!);
+                    else if (layer.LineCompositeOpacity >= 1)
+                        hasRasterFade |= DrawVectorPolygonLayer(context, layer);
+                    if (traceFrame)
+                    {
+                        long end = Stopwatch.GetTimestamp();
+                        polygonTicks += end - stageStart;
+                        stageStart = end;
+                    }
+                    if (!hasExtrusions && layer.LineCompositeOpacity < 1)
+                    {
+                        if (planIndex == 0 || plan[planIndex - 1].LayerIndex != layer.LayerIndex ||
+                            plan[planIndex - 1].LineCompositeOpacity >= 1)
+                        {
+                            hasRasterFade |= DrawCompositedTrafficLines(context, plan, planIndex, out bool used);
+                            usedLineComposite |= used;
+                        }
+                    }
+                    else if (!hasExtrusions)
+                    {
+                        hasRasterFade |= DrawVectorLineLayer(context, layer);
+                    }
+                    if (traceFrame)
+                    {
+                        long end = Stopwatch.GetTimestamp();
+                        lineTicks += end - stageStart;
+                        stageStart = end;
+                    }
+                    if (planIndex == 0)
+                    {
+                        hasRasterFade |= PrepareVectorPointLayer(plan, planIndex);
+                        nextPass = _symbolPasses.Count - 1;
+                    }
+                    if (nextPass >= 0 && _symbolPasses[nextPass].Index == planIndex)
+                    {
+                        var pass = _symbolPasses[nextPass--];
+                        DrawPreparedVectorBatches(context, pass.Frame.Batches, pass.Pan);
+                    }
+                    if (traceFrame)
+                    {
+                        symbolTicks += Stopwatch.GetTimestamp() - stageStart;
+                    }
+                    if (updateAccessibility)
+                    {
+                        CollectVectorAccessibilityFeatures(
+                            layer,
+                            accessibilityFeatures,
+                            ref accessibilitySceneVersion);
+                        accessibilityStyle = layer.Style;
+                    }
                 }
             }
-            else if (layer.Kind == LayerRenderKind.MapElements)
+            long labelStart = traceFrame ? Stopwatch.GetTimestamp() : 0;
+            for (int i = _symbolPasses.Count - 1; i >= 0; i--)
             {
-                DrawMapElements(context, layer.LayerIndex, layer.Opacity);
+                var pass = _symbolPasses[i];
+                DrawPreparedVectorBatches(context, pass.Frame.Labels, pass.Pan);
             }
+            if (traceFrame)
+                symbolTicks += Stopwatch.GetTimestamp() - labelStart;
+        }
+        finally
+        {
+            EndSymbolPasses();
+        }
+        foreach (var layer in plan)
+        {
+            if (layer.Kind == LayerRenderKind.MapElements && layer.IsVisible && layer.Opacity > 0)
+                DrawMapElements(context, layer.LayerIndex, layer.Opacity);
         }
         if (!usedLineComposite && _lineCompositeTarget != IntPtr.Zero)
             ReleaseLineComposite();

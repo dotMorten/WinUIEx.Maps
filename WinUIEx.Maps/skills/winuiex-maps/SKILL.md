@@ -46,8 +46,9 @@ These are sibling skills in this package, not extra dependencies.
 | Offline files, databases or generated tiles | `winuiex-maps-custom-data` | Derive from `TileLayerBase` |
 | Keyboard, Narrator, contrast or text scaling | `winuiex-maps-accessibility` | Map automation properties and equivalent app UI |
 
-On the UI thread, add layers to `Map.Layers` from bottom to top. The optional
-Azure base is below that collection. Changing `MapStyle` does not reorder it.
+On the UI thread, add layers to `Map.Layers` from bottom to top within each pass:
+tiles, standalone vector text, then map elements. The optional Azure base comes first
+in the tile and label passes. Changing `MapStyle` does not reorder the collection.
 For missing content, check visibility, opacity, zoom limits and geographic coverage
 before changing the camera or replacing layers.
 

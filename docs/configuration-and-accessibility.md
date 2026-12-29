@@ -36,8 +36,9 @@ labels.Opacity = 0.75;
 interactiveElements.IsVisible = true;
 ```
 
-The first public layer is bottom-most and the last is top-most. The optional Azure base map
-is internal and remains below the public collection.
+Layers draw first to last within each pass. The optional Azure base map draws before
+public tiles. Standalone vector labels draw above all tiles, then map elements draw last.
+For example, a radar overlay covers the roads but not standalone city names.
 
 Every layer supports:
 

@@ -23,8 +23,8 @@ public MainPage()
 }
 ```
 
-Public layers render from first to last, so the first layer is bottom-most. The optional
-Azure base map remains below every public layer.
+Element layers render above tiles and standalone vector labels, even when a tile layer
+appears later in `Layers`. Among element layers, the last one draws on top.
 
 ## 2. Add an icon
 

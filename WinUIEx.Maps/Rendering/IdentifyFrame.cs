@@ -8,13 +8,16 @@ internal interface IIdentifySource
     bool QueryRadius(double x, double y, double radius, ref IdentifyQuery query) => false;
 }
 
+internal enum IdentifyPass { Ground, Labels, Elements }
+
 internal readonly record struct IdentifyHit(int LayerIndex, VectorTileFeature? Feature, int ElementIndex,
-    double DistanceSquared = 0, long DrawOrder = 0);
+    double DistanceSquared = 0, long DrawOrder = 0, IdentifyPass Pass = IdentifyPass.Ground);
 
 internal struct IdentifyQuery(bool topOnly)
 {
     internal bool TopOnly { get; } = topOnly;
     internal int LayerIndex { get; set; }
+    internal IdentifyPass Pass;
     internal IdentifyHit? First { get; private set; }
     internal List<IdentifyHit>? Hits { get; private set; }
     internal double DistanceSquared;
@@ -25,7 +28,7 @@ internal struct IdentifyQuery(bool topOnly)
 
     internal bool Hit(VectorTileFeature feature, int drawOrder = 0)
     {
-        var hit = new IdentifyHit(LayerIndex, feature, -1, DistanceSquared, SourceOrder + drawOrder);
+        var hit = new IdentifyHit(LayerIndex, feature, -1, DistanceSquared, SourceOrder + drawOrder, Pass);
         if (!TopOnly)
         {
             _features ??= new(ReferenceEqualityComparer.Instance);
@@ -37,7 +40,7 @@ internal struct IdentifyQuery(bool topOnly)
 
     internal bool Hit(int elementIndex, int drawOrder = 0)
     {
-        var hit = new IdentifyHit(LayerIndex, null, elementIndex, DistanceSquared, SourceOrder + drawOrder);
+        var hit = new IdentifyHit(LayerIndex, null, elementIndex, DistanceSquared, SourceOrder + drawOrder, Pass);
         if (!TopOnly)
         {
             _elements ??= [];
@@ -50,7 +53,8 @@ internal struct IdentifyQuery(bool topOnly)
     private bool Update(int index, IdentifyHit hit)
     {
         if (hit.DistanceSquared < Hits![index].DistanceSquared ||
-            (hit.DistanceSquared == Hits[index].DistanceSquared && hit.DrawOrder > Hits[index].DrawOrder))
+            (hit.DistanceSquared == Hits[index].DistanceSquared && hit.Pass == Hits[index].Pass &&
+             hit.DrawOrder > Hits[index].DrawOrder))
             Hits[index] = hit;
         return false;
     }
@@ -58,7 +62,7 @@ internal struct IdentifyQuery(bool topOnly)
     private bool Record(IdentifyHit hit)
     {
         if (First is not { } first || hit.DistanceSquared < first.DistanceSquared ||
-            (hit.DistanceSquared == first.DistanceSquared && hit.LayerIndex == first.LayerIndex &&
+            (hit.DistanceSquared == first.DistanceSquared && hit.Pass == first.Pass && hit.LayerIndex == first.LayerIndex &&
              hit.DrawOrder > first.DrawOrder))
             First = hit;
         if (TopOnly)
@@ -71,7 +75,7 @@ internal struct IdentifyQuery(bool topOnly)
     {
         if (Hits is { Count: > 1 })
         {
-            Hits = Hits.OrderBy(h => h.DistanceSquared).ThenByDescending(h => h.LayerIndex)
+            Hits = Hits.OrderBy(h => h.DistanceSquared).ThenByDescending(h => h.Pass).ThenByDescending(h => h.LayerIndex)
                 .ThenByDescending(h => h.DrawOrder).ToList();
             HashSet<FeatureQueryKey>? seen = null;
             Hits.RemoveAll(hit => hit.Feature is KeyedVectorTileFeature keyed && !(seen ??= []).Add(keyed.QueryKey));

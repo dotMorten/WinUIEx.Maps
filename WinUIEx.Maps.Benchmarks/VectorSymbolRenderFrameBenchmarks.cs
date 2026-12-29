@@ -28,10 +28,12 @@ public class VectorSymbolRenderFrameBenchmarks
     public bool LineLabels { get; set; }
 
     [GlobalSetup]
-    public void Setup()
+    public void Setup() => SetupLayers(1, false);
+
+    internal void SetupLayers(int count, bool standalone)
     {
         VectorSymbolBenchmarkFixture fixture =
-            VectorSymbolBenchmarkFixture.Create(SymbolsPerTile, LineLabels);
+            VectorSymbolBenchmarkFixture.Create(SymbolsPerTile, LineLabels, standalone);
         TileId centerTile = new(TileZoom, 4823, 6160);
         double scale = Math.Pow(2, centerTile.Zoom);
         _longitude =
@@ -58,21 +60,16 @@ public class VectorSymbolRenderFrameBenchmarks
             Height,
             targetHeading: 0,
             targetPitch: Pitch);
-        _renderer.ActivateRasterTileSet(
-            SourceId,
-            generation: 1,
-            sceneVersion: 1,
-            scene,
-            static _ => true,
-            RasterSourceKind.Custom,
-            LayerRenderKind.VectorPoints,
-            clearExistingTiles: false);
-        _renderer.SetLayerRenderPlan(
-        [
-            new LayerRenderSnapshot(
+        LayerRenderSnapshot[] plan = new LayerRenderSnapshot[count];
+        for (int index = 0; index < count; index++)
+        {
+            _renderer.ActivateRasterTileSet(
+                SourceId + index, 1, 1, scene, static _ => true,
+                RasterSourceKind.Custom, LayerRenderKind.VectorPoints, clearExistingTiles: false);
+            plan[index] = new LayerRenderSnapshot(
                 LayerRenderKind.VectorPoints,
-                LayerIndex: 0,
-                RuntimeId: SourceId,
+                LayerIndex: index,
+                RuntimeId: SourceId + index,
                 IsVisible: true,
                 Opacity: 1,
                 FadeDuration: TimeSpan.Zero,
@@ -80,15 +77,19 @@ public class VectorSymbolRenderFrameBenchmarks
                 MaxZoom: 24,
                 MinSourceZoom: 0,
                 TileSize: 256,
-                Style: (int)MapStyle.Road),
-        ]);
+                Style: (int)MapStyle.Road);
+        }
+        _renderer.SetLayerRenderPlan(plan);
         _renderer.AddVectorTexturesForBenchmark(fixture.Textures);
-        foreach (TileId id in scene.RequiredTiles.Distinct())
+        foreach (var layer in plan)
         {
-            _renderer.AddVectorTileForBenchmark(
-                new RasterTileKey(SourceId, id),
-                fixture.Features,
-                fixture.StyleAssets);
+            foreach (TileId id in scene.RequiredTiles.Distinct())
+            {
+                _renderer.AddVectorTileForBenchmark(
+                    new RasterTileKey(layer.RuntimeId, id),
+                    fixture.Features,
+                    fixture.StyleAssets);
+            }
         }
 
         _renderer.RenderOffscreenFrameForBenchmark();
@@ -131,6 +132,32 @@ public class VectorSymbolRenderFrameBenchmarks
 
     [GlobalCleanup]
     public void Cleanup() => _renderer.Dispose();
+}
+
+[MemoryDiagnoser]
+[RankColumn]
+[BenchmarkCategory("GPU", "Rendering", "Symbols", "VectorTiles")]
+public class StandaloneLabelBenchmarks
+{
+    private readonly VectorSymbolRenderFrameBenchmarks _frame = new() { SymbolsPerTile = 256 };
+
+    [Params(1, 2)]
+    public int Layers { get; set; }
+
+    [GlobalSetup]
+    public void Setup() => _frame.SetupLayers(Layers, true);
+
+    [Benchmark]
+    public long Cached() => _frame.RenderGlyphsAndSpritesWithoutPresent();
+
+    [Benchmark]
+    public long Pan() => _frame.Pan(false);
+
+    [Benchmark]
+    public long Rebuild() => _frame.Pan(true);
+
+    [GlobalCleanup]
+    public void Cleanup() => _frame.Cleanup();
 }
 
 [MemoryDiagnoser]

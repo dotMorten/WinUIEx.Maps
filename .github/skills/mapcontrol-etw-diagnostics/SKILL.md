@@ -135,7 +135,7 @@ payload inspection is best in PerfView's Events view.
 | 52 | `VectorGlyphRangeLoaded` | Info/Tiles+VectorTiles | successful bounded glyph-range acquisition and decode with sanitized glyph/byte counts and duration |
 | 53 | `VectorLabelRenderBatch` | Verbose/Icons+VectorTiles | aggregate point-label glyph candidates, drawable glyphs, evaluation failures, unavailable glyphs, texture batches, and draw calls; visible halos add a separate draw pass without doubling glyph or texture-batch counts |
 | 54 | `VectorGlyphRangeUnavailable` | Warning/Tiles+VectorTiles+Errors | definitive 400/404 glyph-range response cached as unavailable so remaining tile imagery and symbols can continue |
-| 55 | `VectorLabelCollisionSummary` | Verbose/Icons+VectorTiles | screen-space label candidates accepted or suppressed by higher-priority overlapping labels, plus suppressed glyph count |
+| 55 | `VectorLabelCollisionSummary` | Verbose/Icons+VectorTiles | screen-space candidates accepted or suppressed, including standalone text blocked by higher map layers, plus suppressed glyph count |
 | 56 | `VectorLineRenderBatch` | Verbose/Tiles+VectorTiles | style-resolved vector line candidates, drawable lines, generated triangle count, evaluation failures, and draw calls |
 | 57 | `VectorLineFallbackSummary` | Verbose/Tiles+VectorTiles | retained line-tile instances versus replaced coverage or distant finer fallback suppressed during zoom-out; coarser coverage survives skipped zoom levels |
 | 58 | `VectorPolygonRenderBatch` | Verbose/Tiles+VectorTiles | style-resolved polygon candidates, visible tessellated triangles, evaluation failures, replaced coverage or distant finer fallback suppression, and draw calls |

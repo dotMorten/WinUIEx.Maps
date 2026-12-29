@@ -296,13 +296,13 @@ internal sealed partial class MapRenderer
             state.FallbackTileZooms.Clear();
     }
 
-    /// <summary>
-    /// Draws cached fallback levels followed by the current vector-symbol scene.
-    /// </summary>
-    private unsafe bool DrawVectorPointLayer(
-        IntPtr context,
-        LayerRenderSnapshot layer)
+    private readonly List<(int Index, PreparedVectorSymbolFrame Frame, Vector2 Pan, bool Temporary)> _symbolPasses = [];
+    private readonly List<LabelCollisionRectangle> _higherLabels = [];
+    private long _higherLabelVersion;
+
+    private bool PrepareVectorPointLayer(LayerRenderSnapshot[] plan, int index)
     {
+        LayerRenderSnapshot layer = plan[index];
         if (_displayZoom < layer.MinZoom ||
             _displayZoom >= layer.MaxZoom ||
             !_rasterLayers.TryGetValue(layer.RuntimeId, out RasterLayerState? state) ||
@@ -337,7 +337,8 @@ internal sealed partial class MapRenderer
             _displayPitch,
             _viewportWidth,
             _viewportHeight,
-            Volatile.Read(ref _textScaleFactor));
+            Volatile.Read(ref _textScaleFactor),
+            _higherLabelVersion);
         Vector2 pan = default;
         if (_vectorSymbolFrameCaches.TryGetValue(
                 layer.RuntimeId,
@@ -348,11 +349,8 @@ internal sealed partial class MapRenderer
               cachedFrame.TryProject(cacheKey, CreateCurrentRasterScene(state.Scene.TileZoom), out pan))))
         {
             if (pan != default)
-                MapControlEventSource.Log.VectorSymbolPanReuse(cachedFrame.Batches.Length);
-            DrawPreparedVectorBatches(
-                context,
-                cachedFrame.Batches,
-                pan);
+                MapControlEventSource.Log.VectorSymbolPanReuse(cachedFrame.Batches.Length + cachedFrame.Labels.Length);
+            QueueSymbolPass(index, cachedFrame, pan, false);
             LogVectorRenderResult(layer.Style, cachedFrame.RenderResult);
             return false;
         }
@@ -397,10 +395,27 @@ internal sealed partial class MapRenderer
             _iconTextures.ContainsKey,
             workspace.IncompleteLabelGroups,
             out int pendingTextureGlyphCount);
+        // Only rebuild the inter-layer grid on a cache miss. A cached pan moves
+        // every layer together, so replay needs no per-label work.
+        _higherLabels.Clear();
+        if (_higherLabelVersion != 0 && workspace.Placements.Count != 0)
+        {
+            foreach (var pass in _symbolPasses)
+            {
+                if (pass.Frame.LabelBounds is not { Count: > 0 } bounds)
+                    continue;
+                double dx = pass.Pan.X * _viewportWidth / 2;
+                double dy = -pass.Pan.Y * _viewportHeight / 2;
+                foreach (var b in bounds)
+                    _higherLabels.Add(new(b.Left + dx, b.Top + dy, b.Right + dx, b.Bottom + dy, -1));
+            }
+        }
+        List<LabelCollisionRectangle>? blockers = index == 0 ? null :
+            workspace.AvailableLabelBounds.TryPop(out var available) ? available : [];
         ResolveLabelCollisions(
             workspace.Placements,
             workspace.IncompleteLabelGroups,
-            workspace);
+            workspace, _higherLabels, blockers);
         renderResult.CandidateLabelCount = workspace.CollisionCandidates.Count;
         renderResult.SuppressedLabelCount =
             workspace.CollisionCandidates.Count -
@@ -429,16 +444,18 @@ internal sealed partial class MapRenderer
                         placement.CollisionGroup))
                 {
                     double opacity = placement.Opacity * drawTile.Opacity;
+                    var destination = workspace.IsStandalone(placement)
+                        ? workspace.LabelPlacements : workspace.DrawablePlacements;
                     if (placement.Run.Glyphs is not { } glyphs)
                     {
-                        workspace.DrawablePlacements.Add(placement with { Opacity = opacity });
+                        destination.Add(placement with { Opacity = opacity });
                         continue;
                     }
                     renderResult.ExpandedPointGlyphs += glyphs.Length;
                     foreach (var glyph in glyphs)
                     {
                         var bounds = placement.Run.Project(glyph);
-                        workspace.DrawablePlacements.Add(placement with
+                        destination.Add(placement with
                         {
                             TextureId = glyph.TextureId,
                             Width = bounds.Width,
@@ -459,28 +476,43 @@ internal sealed partial class MapRenderer
         PreparedVectorSymbolBatch[] batches = PrepareVectorBatches(
             workspace.DrawablePlacements,
             ref renderResult);
-        DrawPreparedVectorBatches(context, batches, default);
+        PreparedVectorSymbolBatch[] labels = PrepareVectorBatches(
+            workspace.LabelPlacements, ref renderResult);
         renderResult.FadingLabelCount = fadingLabelCount;
         renderResult.FadingGlyphCount = fadingGlyphCount;
         LogVectorRenderResult(layer.Style, renderResult);
+        PreparedVectorSymbolFrame frame = new(
+            workspace, cacheKey, workspace.Projection.PanWindow,
+            workspace.Projection.PanWindow.Enabled
+                ? MapCamera.GetTileBounds(activeScene!, activeScene!.TileZoom, MapCamera.LabelCollisionMargin)
+                : default,
+            batches, labels, blockers,
+            _vectorSymbolFrameBuildCount, renderResult);
         if (!activeFade)
-        {
-            _vectorSymbolFrameCaches[layer.RuntimeId] =
-                new PreparedVectorSymbolFrame(
-                    workspace,
-                    cacheKey,
-                    workspace.Projection.PanWindow,
-                    workspace.Projection.PanWindow.Enabled
-                        ? MapCamera.GetTileBounds(activeScene!, activeScene!.TileZoom, MapCamera.LabelCollisionMargin)
-                        : default,
-                    batches,
-                    renderResult);
-        }
-        else
-        {
-            workspace.ReturnPreparedVectorBatches(batches);
-        }
+            _vectorSymbolFrameCaches[layer.RuntimeId] = frame;
+        QueueSymbolPass(index, frame, default, activeFade);
         return activeFade;
+    }
+
+    private void QueueSymbolPass(int index, PreparedVectorSymbolFrame frame, Vector2 pan, bool temporary)
+    {
+        _symbolPasses.Add((index, frame, pan, temporary));
+        if (frame.LabelBounds is not { Count: > 0 })
+            return;
+
+        // Each frame key includes the preceding blocker version, so this also
+        // invalidates lower frames when a higher layer's accepted labels change.
+        _higherLabelVersion = frame.Version;
+    }
+
+    private void EndSymbolPasses()
+    {
+        foreach (var pass in _symbolPasses)
+            if (pass.Temporary)
+                pass.Frame.Dispose();
+        _symbolPasses.Clear();
+        _higherLabels.Clear();
+        _higherLabelVersion = 0;
     }
 
     private bool CollectVectorScene(
@@ -1856,7 +1888,9 @@ internal sealed partial class MapRenderer
     private static void ResolveLabelCollisions(
         IEnumerable<VectorSymbolPlacement> placements,
         IReadOnlySet<long>? incompleteGroups,
-        VectorSymbolRenderWorkspace workspace)
+        VectorSymbolRenderWorkspace workspace,
+        List<LabelCollisionRectangle>? higherLabels = null,
+        List<LabelCollisionRectangle>? blockers = null)
     {
         const double gridCellSize = 64;
         List<LabelCollisionCandidate> candidates =
@@ -1871,10 +1905,13 @@ internal sealed partial class MapRenderer
         candidateIndexes.Clear();
         acceptedGroups.Clear();
         workspace.ClearOccupiedCollisionCells();
+        workspace.IconFamilies.Clear();
         workspace.SuppressedGlyphCount = 0;
         int sequence = 0;
         foreach (VectorSymbolPlacement placement in placements)
         {
+            if (placement.Kind == VectorSymbolKind.Icon && placement.CollisionFamily >= 0)
+                workspace.IconFamilies.Add(placement.CollisionFamily);
             if (placement.CollisionGroup < 0 ||
                 (incompleteGroups?.Contains(placement.CollisionGroup) ?? false))
             {
@@ -1933,9 +1970,13 @@ internal sealed partial class MapRenderer
             candidates[candidateIndex] = candidate;
         }
 
+        if (higherLabels is { Count: > 0 } && candidates.Count != 0)
+            foreach (var higher in higherLabels)
+                Occupy(higher);
         candidates.Sort(LabelCollisionCandidateComparer.Instance);
         foreach (LabelCollisionCandidate candidate in candidates)
         {
+            bool standalone = candidate.GlyphCount > 0 && !workspace.IconFamilies.Contains(candidate.CollisionFamily);
             LabelCollisionRectangle bounds = new(
                 candidate.Left - candidate.CollisionPadding,
                 candidate.Top - candidate.CollisionPadding,
@@ -1958,7 +1999,8 @@ internal sealed partial class MapRenderer
                     {
                         foreach (LabelCollisionRectangle existing in occupied)
                         {
-                            if (existing.CollisionFamily != candidate.CollisionFamily &&
+                            if ((existing.CollisionFamily >= 0 || standalone) &&
+                                existing.CollisionFamily != candidate.CollisionFamily &&
                                 bounds.Left < existing.Right &&
                                 bounds.Right > existing.Left &&
                                 bounds.Top < existing.Bottom &&
@@ -1982,6 +2024,17 @@ internal sealed partial class MapRenderer
             {
                 continue;
             }
+            if (standalone)
+                blockers?.Add(bounds with { CollisionFamily = -1 });
+            Occupy(bounds);
+        }
+
+        void Occupy(LabelCollisionRectangle bounds)
+        {
+            int firstCellX = (int)Math.Floor(bounds.Left / gridCellSize);
+            int lastCellX = (int)Math.Floor(bounds.Right / gridCellSize);
+            int firstCellY = (int)Math.Floor(bounds.Top / gridCellSize);
+            int lastCellY = (int)Math.Floor(bounds.Bottom / gridCellSize);
             for (int y = firstCellY; y <= lastCellY; y++)
             {
                 for (int x = firstCellX; x <= lastCellX; x++)
@@ -2689,6 +2742,9 @@ internal sealed partial class MapRenderer
     private void ReleaseVectorSymbolWorkingMemory()
     {
         ClearVectorSymbolFrameCaches();
+        _symbolPasses.TrimExcess();
+        _higherLabels.Clear();
+        _higherLabels.TrimExcess();
         VectorSymbolWorkingMemoryStats retained =
             _vectorSymbolWorkspace.GetRetainedMemoryStats();
         int accessibilityCapacity =
@@ -2879,11 +2935,17 @@ internal sealed partial class MapRenderer
         SymbolPanWindow panWindow,
         MapCamera.TileBounds bounds,
         PreparedVectorSymbolBatch[] batches,
+        PreparedVectorSymbolBatch[] labels,
+        List<LabelCollisionRectangle>? labelBounds,
+        long version,
         VectorRenderResult renderResult) : IDisposable
     {
         internal VectorSymbolRenderCacheKey Key { get; } = key;
         internal SymbolPanWindow PanWindow { get; } = panWindow;
         internal PreparedVectorSymbolBatch[] Batches { get; } = batches;
+        internal PreparedVectorSymbolBatch[] Labels { get; } = labels;
+        internal List<LabelCollisionRectangle>? LabelBounds { get; } = labelBounds;
+        internal long Version { get; } = version;
         internal VectorRenderResult RenderResult = renderResult;
 
         internal bool TryProject(VectorSymbolRenderCacheKey current, MapScene scene, out Vector2 pan)
@@ -2900,7 +2962,16 @@ internal sealed partial class MapRenderer
             return true;
         }
 
-        public void Dispose() => workspace.ReturnPreparedVectorBatches(Batches);
+        public void Dispose()
+        {
+            workspace.ReturnPreparedVectorBatches(Batches);
+            workspace.ReturnPreparedVectorBatches(Labels);
+            if (LabelBounds is not null)
+            {
+                LabelBounds.Clear();
+                workspace.AvailableLabelBounds.Push(LabelBounds);
+            }
+        }
     }
 
     private sealed class WorkingVectorSymbolBatch
@@ -3010,7 +3081,8 @@ internal sealed partial class MapRenderer
         double Pitch,
         double ViewportWidth,
         double ViewportHeight,
-        double TextScaleFactor);
+        double TextScaleFactor,
+        long HigherLabelVersion);
 
     private readonly record struct VectorAccessibilityCacheKey(
         long VectorTileVersion,
@@ -3093,6 +3165,11 @@ internal sealed partial class MapRenderer
         internal VectorSymbolProjectionWorkspace Projection { get; } = new();
         internal List<VectorSymbolPlacement> Placements { get; } = [];
         internal List<VectorSymbolPlacement> DrawablePlacements { get; } = [];
+        internal List<VectorSymbolPlacement> LabelPlacements { get; } = [];
+        internal HashSet<long> IconFamilies { get; } = [];
+        internal Stack<List<LabelCollisionRectangle>> AvailableLabelBounds { get; } = [];
+        internal bool IsStandalone(in VectorSymbolPlacement placement) =>
+            placement.Kind == VectorSymbolKind.Text && !IconFamilies.Contains(placement.CollisionFamily);
         internal HashSet<long> IncompleteLabelGroups { get; } = [];
         internal Dictionary<long, long> ReadyTimestamps { get; } = [];
         internal HashSet<long> FadingGroups { get; } = [];
@@ -3121,6 +3198,7 @@ internal sealed partial class MapRenderer
             DrawTiles.Clear();
             Placements.Clear();
             DrawablePlacements.Clear();
+            LabelPlacements.Clear();
             IncompleteLabelGroups.Clear();
         }
 
@@ -3179,7 +3257,7 @@ internal sealed partial class MapRenderer
         }
 
         internal void ReturnPreparedVectorBatches(
-            IEnumerable<PreparedVectorSymbolBatch> batches)
+            PreparedVectorSymbolBatch[] batches)
         {
             foreach (PreparedVectorSymbolBatch batch in batches)
             {
@@ -3221,6 +3299,7 @@ internal sealed partial class MapRenderer
                 instanceCapacity,
                 Placements.Capacity +
                     DrawablePlacements.Capacity +
+                    LabelPlacements.Capacity +
                     OrderSensitivePlacements.Capacity +
                     Projection.Candidate.Capacity,
                 CollisionCandidates.Capacity +
@@ -3262,6 +3341,12 @@ internal sealed partial class MapRenderer
             Placements.TrimExcess();
             DrawablePlacements.Clear();
             DrawablePlacements.TrimExcess();
+            LabelPlacements.Clear();
+            LabelPlacements.TrimExcess();
+            IconFamilies.Clear();
+            IconFamilies.TrimExcess();
+            AvailableLabelBounds.Clear();
+            AvailableLabelBounds.TrimExcess();
             CollisionCandidates.Clear();
             CollisionCandidates.TrimExcess();
             OrderSensitivePlacements.Clear();

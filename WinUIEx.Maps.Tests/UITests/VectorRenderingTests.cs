@@ -886,6 +886,77 @@ public sealed class VectorRenderingTests : MapControlTestHost
     }
 
     [UITestMethod]
+    public async Task OnlyStandaloneLabelsRiseAboveRasterAndHigherLabelsWinCollisions()
+    {
+        var map = await LoadMapControlAsync();
+        map.IsTextScaleFactorEnabled = false;
+        TileId id = new(4, 8, 8);
+        TestVectorTileSource Label(int x, string color, bool shield = false) => CreateShieldSource(
+            id, new MapboxVectorTileBuilder().AddPoint("markers", x, 2048,
+                new Dictionary<string, object> { ["label"] = "7" }).Build(),
+            $$$"""
+            {"version":8,"layers":[{
+              "type":"symbol","source-layer":"markers",
+              "layout":{
+                {{{(shield ? "\"icon-image\":\"shield\",\"icon-text-fit\":\"both\"," : "")}}}
+                "text-field":["get","label"],"text-font":["TestFont"],"text-size":24
+              },
+              "paint":{"text-color":"{{{color}}}"}
+            }]}
+            """, '7');
+
+        await RenderAsync(map, Label(2048, "#00ff00"));
+        map.Layers.Add(new TestVectorTileLayer(Label(3072, "#ff00ff", shield: true)));
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(15));
+        var initial = await map.CaptureRenderedFrameAsync(timeout.Token);
+        Assert.IsNotEmpty(FindColor(initial, 255, 0, 255, 5));
+        map.Layers.Add(new TestRasterTileLayer(new TestRasterTileSource(id.Zoom,
+            new Dictionary<TileId, TestRasterTile> { [id] = TestRasterTileSource.Solid(256, 0, 0, 255) })));
+        var covered = await map.CaptureRenderedFrameAsync(timeout.Token);
+        Assert.IsNotEmpty(FindColor(covered, 0, 255, 0, 5));
+        Assert.IsEmpty(FindColor(covered, 255, 0, 255, 5));
+        Assert.IsEmpty(FindColor(covered, 255, 0, 0, 5));
+
+        // Offset the upper glyph so drawing both instead of suppressing one leaves visible green.
+        using RenderingEventListener listener = new("VectorLabelCollisionSummary");
+        var upper = new TestVectorTileLayer(Label(2128, "#ffff00"));
+        map.Layers.Add(upper);
+        var collision = await map.CaptureRenderedFrameAsync(timeout.Token);
+        var yellow = Assert.ContainsSingle(FindColor(collision, 255, 255, 0, 5)).Bounds;
+        Assert.IsEmpty(FindColor(collision, 0, 255, 0, 5));
+        Assert.IsTrue(listener.Events("VectorLabelCollisionSummary").Any(e =>
+            Convert.ToInt32(e.Payload[3]) == 1 && Convert.ToInt32(e.Payload[4]) == 1));
+        var hits = await map.IdentifyAllAsync(new(
+            yellow.CenterX * map.ActualWidth / collision.Width,
+            yellow.CenterY * map.ActualHeight / collision.Height), 0, timeout.Token);
+        Assert.AreSame(upper, Assert.ContainsSingle(hits).Layer);
+        upper.IsVisible = false;
+        var restored = await map.CaptureRenderedFrameAsync(timeout.Token);
+        Assert.IsNotEmpty(FindColor(restored, 0, 255, 0, 5));
+
+        Assert.IsNotNull(map.Center);
+        var center = map.Center.Position;
+        var elements = new MapElementsLayer();
+        elements.MapElements.Add(new MapPolygon
+        {
+            Path = new Geopath(new List<BasicGeoposition>
+            {
+                new() { Latitude = center.Latitude - 3, Longitude = center.Longitude - 3 },
+                new() { Latitude = center.Latitude + 3, Longitude = center.Longitude - 3 },
+                new() { Latitude = center.Latitude + 3, Longitude = center.Longitude + 3 },
+                new() { Latitude = center.Latitude - 3, Longitude = center.Longitude + 3 },
+            }),
+            FillColor = Microsoft.UI.Colors.Cyan,
+        });
+        map.Layers.Insert(0, elements);
+        var annotated = await map.CaptureRenderedFrameAsync(timeout.Token);
+        Assert.IsEmpty(FindColor(annotated, 0, 255, 0, 5));
+        Assert.IsNotEmpty(FindColor(annotated, 0, 255, 255, 100));
+        var hit = await map.IdentifyAsync(new(map.ActualWidth / 2, map.ActualHeight / 2), 0, timeout.Token);
+        Assert.AreSame(elements, hit?.Layer);
+    }
+
+    [UITestMethod]
     public async Task PointShieldRendersCenteredTextComponents()
     {
         var map = await LoadMapControlAsync();

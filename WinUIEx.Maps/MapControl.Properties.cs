@@ -110,7 +110,8 @@ public sealed partial class MapControl
     /// Gets or sets the collection of independently manipulable map layers.
     /// </summary>
     /// <remarks>
-    /// The first layer is rendered bottom-most. Each control starts with its own empty
+    /// Layers render first to last within each pass: tile content, standalone vector
+    /// labels, then map elements. Each control starts with its own empty
     /// collection. Assign or mutate this collection only on the control's UI thread.
     /// </remarks>
     public MapLayerCollection Layers

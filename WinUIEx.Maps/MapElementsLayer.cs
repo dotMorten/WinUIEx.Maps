@@ -11,8 +11,8 @@ namespace WinUIEx.Maps;
 /// <see cref="MapElements"/> may be replaced, or its current collection may be mutated. Once
 /// attached to a <see cref="MapControl"/>, both operations must occur on that control's UI
 /// thread; replacement transfers observation from the old collection to the new one. The
-/// layer's position in <see cref="MapControl.Layers"/> determines draw order: layers are
-/// rendered first to last, with later layers above earlier layers.
+/// layer's position in <see cref="MapControl.Layers"/> determines its order relative
+/// to other element layers. All element layers draw above tiles and labels.
 /// </para>
 /// <para>
 /// Elements are lightweight objects rather than dependency objects and are suitable for
