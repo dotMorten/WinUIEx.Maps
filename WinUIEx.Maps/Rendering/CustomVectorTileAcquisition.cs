@@ -99,7 +99,7 @@ internal sealed class CustomVectorTileAcquisitionSession :
         {
             features = VectorTileDecoder.Decode(
                 encoded.Memory.Span,
-                cancellationToken);
+                cancellationToken, id);
         }
         VectorStyleAssets styleAssets =
             await styleAssetsTask.ConfigureAwait(false);

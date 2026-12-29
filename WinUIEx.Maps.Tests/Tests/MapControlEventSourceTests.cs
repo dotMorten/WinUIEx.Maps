@@ -13,6 +13,60 @@ namespace WinUIEx.Maps.Tests;
 public sealed class MapControlEventSourceTests
 {
     [TestMethod]
+    public void RecoverablePolygonIssuesReportOneWarningPerTileWithoutFeatureData()
+    {
+        using TestEventListener listener = new();
+        listener.Enable(EventLevel.Warning, MapControlEventSource.Keywords.VectorTiles);
+        TileId id = new(12, 1206, 1538);
+        byte[] valid = new UITestHelpers.MapboxVectorTileBuilder()
+            .AddPolygon("private-layer", [[new(0, 0), new(100, 0), new(100, 100)]])
+            .Build();
+        VectorTileDecoder.Decode(valid, id: id);
+        Assert.DoesNotContain(e => e.Id is 104 or 105, listener.Events);
+
+        byte[] tile = new UITestHelpers.MapboxVectorTileBuilder()
+            .AddPolygon("private-layer", [
+                [new(0, 0), new(0, 100), new(100, 100), new(100, 0)],
+                [new(1, 1), new(2, 2), new(3, 3)]])
+            .AddPolygon("private-layer", [[new(0, 0), new(10, 0), new(20, 0)]])
+            .Build();
+        var request = new TileRequest(id, 256, true, default);
+        request.SetVectorTile(tile);
+        Assert.AreEqual(1, request.Features!.PolygonCount);
+        CapturedEvent warning = listener.Single(104);
+        Assert.AreEqual("VectorTilePolygonWarning", warning.Name);
+        Assert.AreSequenceEqual(new[] { "zoom", "x", "y", "reversedWindingFeatureCount",
+            "skippedRingCount", "skippedFeatureCount" }, warning.PayloadNames);
+        Assert.AreSequenceEqual<object?>(new object?[] { 12, 1206, 1538, 1, 2, 1 }, warning.Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { 12, 1206, 1538, 0, 1, 3, 3 }, listener.Single(105).Payload);
+    }
+
+    [TestMethod]
+    public void FeatureWarningsLocateSkippedFeaturesByEncodedPositionAndPreserveLaterFeatures()
+    {
+        using TestEventListener listener = new();
+        listener.Enable(EventLevel.Warning, MapControlEventSource.Keywords.VectorTiles);
+        byte[] tile = VectorTileDecoderTests.Tile(
+            VectorTileDecoderTests.Layer("empty", 4096, [], []),
+            VectorTileDecoderTests.Layer("private-layer", 4096, [], [],
+                VectorTileDecoderTests.Feature([], 0),
+                VectorTileDecoderTests.Feature([], 2, 9, 2, 2),
+                VectorTileDecoderTests.Feature([0, 0], 1, 9, 2, 2),
+                [0x80],
+                VectorTileDecoderTests.Feature([], 1, 9, 4, 4)));
+        var decoded = VectorTileDecoder.Decode(tile, id: new TileId(8, 50, 70));
+        Assert.AreEqual(2d / 4096, Assert.ContainsSingle(decoded.Features).Points[0].X);
+        var warnings = listener.Events.Where(e => e.Id == 105).ToArray();
+        Assert.HasCount(3, warnings);
+        Assert.AreEqual("VectorTileFeatureWarning", warnings[0].Name);
+        Assert.AreSequenceEqual(new[] { "zoom", "x", "y", "layerIndex", "featureIndex",
+            "geometryType", "reason" }, warnings[0].PayloadNames);
+        Assert.AreSequenceEqual<object?>(new object?[] { 8, 50, 70, 1, 1, 2, 1 }, warnings[0].Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { 8, 50, 70, 1, 2, 1, 2 }, warnings[1].Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { 8, 50, 70, 1, 3, 0, 4 }, warnings[2].Payload);
+    }
+
+    [TestMethod]
     public void DashWorkDiagnosticsAreOptInAndContainOnlyWideCounters()
     {
         using TestEventListener listener = new();
@@ -823,7 +877,7 @@ public sealed class MapControlEventSourceTests
             .ToArray();
 
         Assert.AreSequenceEqual(
-            Enumerable.Range(1, 103),
+            Enumerable.Range(1, 105),
             events.Select(attribute => attribute.EventId).Order());
         Assert.AreEqual(events.Length, events.Select(attribute => attribute.EventId).Distinct().Count());
     }

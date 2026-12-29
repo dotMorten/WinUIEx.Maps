@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
 using LibTessDotNet.Double;
+using WinUIEx.Maps.Rendering.Diagnostics;
 
 namespace WinUIEx.Maps.Rendering;
 
@@ -25,9 +26,53 @@ internal static class VectorTileDecoder
     private static readonly UTF8Encoding StrictUtf8 =
         new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
+    private enum FeatureIssue { None, Geometry, Properties, DegeneratePolygon, Encoding, Limit }
+
+    private struct DecodeState
+    {
+        private Tess? _tessellator;
+        private int _pointCount;
+        internal int PropertyCount;
+        internal int ReversedFeatures;
+        internal int SkippedRings;
+        internal int SkippedFeatures;
+        internal TileId? Id;
+        internal int LayerIndex;
+        internal int FeatureIndex;
+        internal int GeometryType;
+        internal FeatureIssue Issue;
+        private int _warnings;
+
+        internal void CountPoint()
+        {
+            if (++_pointCount > MaximumPoints)
+            {
+                Issue = FeatureIssue.Limit;
+                throw new InvalidDataException("The vector tile contains too many points.");
+            }
+        }
+
+        internal void CompletePolygon(List<VectorTilePolygon> polygons, List<VectorTileRing> rings,
+            ref int trianglePointCount)
+        {
+            // Tessellation and its output budget are not recoverable command errors.
+            Issue = FeatureIssue.Limit;
+            AddCompletedPolygon(polygons, rings, ref _tessellator, ref trianglePointCount);
+            Issue = FeatureIssue.Geometry;
+        }
+
+        internal void Warn(FeatureIssue reason)
+        {
+            if (_warnings++ < 8 || reason == FeatureIssue.Limit)
+                MapControlEventSource.Log.VectorTileFeatureWarning(
+                    Id?.Zoom ?? -1, Id?.X ?? -1, Id?.Y ?? -1, LayerIndex, FeatureIndex, GeometryType, (int)reason);
+        }
+    }
+
     internal static VectorTileFeatureCollection Decode(
         ReadOnlySpan<byte> tile,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        TileId? id = null)
     {
         List<VectorTileFeature> features = [];
         ProtobufReader reader = new(tile);
@@ -35,10 +80,8 @@ internal static class VectorTileDecoder
         int featureCount = 0;
         int keyCount = 0;
         int valueCount = 0;
-        int propertyCount = 0;
-        int pointCount = 0;
         // Reuse LibTess scratch within this decode only, never across workers or cached tiles.
-        Tess? tessellator = null;
+        DecodeState state = new() { Id = id };
         while (reader.TryReadField(out int fieldNumber, out int wireType))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -48,21 +91,26 @@ internal static class VectorTileDecoder
                 {
                     throw new InvalidDataException("The vector tile contains too many layers.");
                 }
+                state.LayerIndex = layerCount - 1;
                 DecodeLayer(
                     reader.ReadLengthDelimited(),
                     features,
                     ref featureCount,
                     ref keyCount,
                     ref valueCount,
-                    ref propertyCount,
-                    ref pointCount,
-                    ref tessellator,
+                    ref state,
                     cancellationToken);
             }
             else
             {
                 reader.SkipField(wireType);
             }
+        }
+        if (state.ReversedFeatures != 0 || state.SkippedRings != 0)
+        {
+            MapControlEventSource.Log.VectorTilePolygonWarning(
+                id?.Zoom ?? -1, id?.X ?? -1, id?.Y ?? -1,
+                state.ReversedFeatures, state.SkippedRings, state.SkippedFeatures);
         }
         return new VectorTileFeatureCollection(features.ToArray(), uniqueGeometry: true);
     }
@@ -73,9 +121,7 @@ internal static class VectorTileDecoder
         ref int featureCount,
         ref int keyCount,
         ref int valueCount,
-        ref int propertyCount,
-        ref int pointCount,
-        ref Tess? tessellator,
+        ref DecodeState state,
         CancellationToken cancellationToken)
     {
         string name = string.Empty;
@@ -133,6 +179,7 @@ internal static class VectorTileDecoder
         }
 
         ProtobufReader featureReader = new(layer);
+        int layerStart = featureCount;
         while (featureReader.TryReadField(out int fieldNumber, out int wireType))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -143,19 +190,25 @@ internal static class VectorTileDecoder
                     throw new InvalidDataException(
                         "The vector tile contains too many features.");
                 }
-                VectorTileFeature? feature = DecodeFeature(
-                    featureReader.ReadLengthDelimited(),
-                    name,
-                    extent,
-                    keys,
-                    values,
-                    ref propertyCount,
-                    ref pointCount,
-                    ref tessellator,
-                    cancellationToken);
-                if (feature is not null)
+                // Only recover after the enclosing reader has advanced past the entire feature.
+                ReadOnlySpan<byte> encoded = featureReader.ReadLengthDelimited();
+                state.FeatureIndex = featureCount - layerStart - 1;
+                state.GeometryType = 0;
+                state.Issue = FeatureIssue.Encoding;
+                try
                 {
-                    features.Add(feature);
+                    VectorTileFeature? feature = DecodeFeature(encoded, name, extent, keys, values,
+                        ref state, cancellationToken);
+                    if (feature is not null)
+                        features.Add(feature);
+                    else if (state.Issue != FeatureIssue.None)
+                        state.Warn(state.Issue);
+                }
+                catch (Exception ex) when (ex is InvalidDataException or OverflowException)
+                {
+                    state.Warn(state.Issue);
+                    if (state.Issue == FeatureIssue.Limit)
+                        throw;
                 }
             }
             else
@@ -171,9 +224,7 @@ internal static class VectorTileDecoder
         uint extent,
         IReadOnlyList<string> keys,
         IReadOnlyList<VectorTileValue> values,
-        ref int propertyCount,
-        ref int pointCount,
-        ref Tess? tessellator,
+        ref DecodeState state,
         CancellationToken cancellationToken)
     {
         ProtobufReader typeReader = new(feature);
@@ -192,9 +243,12 @@ internal static class VectorTileDecoder
         }
         if (geometryType is not (1 or 2 or 3))
         {
+            state.Issue = FeatureIssue.None;
             return null;
         }
 
+        state.GeometryType = (int)geometryType;
+        state.Issue = FeatureIssue.Geometry;
         VectorTilePoint[] points = [];
         VectorTileLine[] lines = [];
         VectorTilePolygon[] polygons = [];
@@ -204,13 +258,10 @@ internal static class VectorTileDecoder
             points = DecodePointGeometry(
                 feature,
                 extent,
-                ref pointCount,
+                ref state,
                 cancellationToken);
             if (points.Length == 0)
-            {
-                throw new InvalidDataException(
-                    "The vector tile contains a point feature without point geometry.");
-            }
+                return null;
             decodedType = points.Length > 1
                 ? VectorTileGeometryType.MultiPoint
                 : VectorTileGeometryType.Point;
@@ -220,39 +271,41 @@ internal static class VectorTileDecoder
             lines = DecodeLineGeometry(
                 feature,
                 extent,
-                ref pointCount,
+                ref state,
                 cancellationToken);
             if (lines.Length == 0)
-            {
-                throw new InvalidDataException(
-                    "The vector tile contains a line feature without line geometry.");
-            }
+                return null;
             decodedType = lines.Length > 1
                 ? VectorTileGeometryType.MultiLineString
                 : VectorTileGeometryType.LineString;
         }
         else
         {
+            int skippedBefore = state.SkippedRings;
             polygons = DecodePolygonGeometry(
                 feature,
                 extent,
-                ref pointCount,
-                ref tessellator,
+                ref state,
                 cancellationToken);
             if (polygons.Length == 0)
             {
-                throw new InvalidDataException(
-                    "The vector tile contains a polygon feature without polygon geometry.");
+                if (state.SkippedRings != skippedBefore)
+                {
+                    state.SkippedFeatures++;
+                    state.Issue = FeatureIssue.DegeneratePolygon;
+                }
+                return null;
             }
             decodedType = polygons.Length > 1
                 ? VectorTileGeometryType.MultiPolygon
                 : VectorTileGeometryType.Polygon;
         }
+        state.Issue = FeatureIssue.Properties;
         VectorTileProperty[] properties = DecodeProperties(
             feature,
             keys,
             values,
-            ref propertyCount,
+            ref state,
             cancellationToken);
         return new VectorTileFeature(
             sourceLayer,
@@ -266,7 +319,7 @@ internal static class VectorTileDecoder
     private static VectorTilePoint[] DecodePointGeometry(
         ReadOnlySpan<byte> feature,
         uint extent,
-        ref int pointCount,
+        ref DecodeState state,
         CancellationToken cancellationToken)
     {
         List<VectorTilePoint> points = [];
@@ -298,11 +351,7 @@ internal static class VectorTileDecoder
                 {
                     x = checked(x + DecodeZigZag32(commands.ReadVarint()));
                     y = checked(y + DecodeZigZag32(commands.ReadVarint()));
-                    if (++pointCount > MaximumPoints)
-                    {
-                        throw new InvalidDataException(
-                            "The vector tile contains too many points.");
-                    }
+                    state.CountPoint();
                     points.Add(new VectorTilePoint(
                         x / (double)extent,
                         y / (double)extent));
@@ -315,7 +364,7 @@ internal static class VectorTileDecoder
     private static VectorTileLine[] DecodeLineGeometry(
         ReadOnlySpan<byte> feature,
         uint extent,
-        ref int pointCount,
+        ref DecodeState state,
         CancellationToken cancellationToken)
     {
         List<VectorTileLine> lines = [];
@@ -363,11 +412,7 @@ internal static class VectorTileDecoder
                 {
                     x = checked(x + DecodeZigZag32(commands.ReadVarint()));
                     y = checked(y + DecodeZigZag32(commands.ReadVarint()));
-                    if (++pointCount > MaximumPoints)
-                    {
-                        throw new InvalidDataException(
-                            "The vector tile contains too many points.");
-                    }
+                    state.CountPoint();
                     currentLine.Add(new VectorTilePoint(
                         x / (double)extent,
                         y / (double)extent));
@@ -397,13 +442,13 @@ internal static class VectorTileDecoder
     private static VectorTilePolygon[] DecodePolygonGeometry(
         ReadOnlySpan<byte> feature,
         uint extent,
-        ref int pointCount,
-        ref Tess? tessellator,
+        ref DecodeState state,
         CancellationToken cancellationToken)
     {
         List<VectorTilePolygon> polygons = [];
         List<VectorTileRing> currentRings = [];
         List<VectorTilePoint>? currentRing = null;
+        bool? exteriorClockwise = null;
         int trianglePointCount = 0;
         int x = 0;
         int y = 0;
@@ -456,7 +501,8 @@ internal static class VectorTileDecoder
                         polygons,
                         currentRings,
                         currentRing,
-                        ref tessellator,
+                        ref exteriorClockwise,
+                        ref state,
                         ref trianglePointCount);
                     currentRing = null;
                     continue;
@@ -471,11 +517,7 @@ internal static class VectorTileDecoder
                 {
                     x = checked(x + DecodeZigZag32(commands.ReadVarint()));
                     y = checked(y + DecodeZigZag32(commands.ReadVarint()));
-                    if (++pointCount > MaximumPoints)
-                    {
-                        throw new InvalidDataException(
-                            "The vector tile contains too many points.");
-                    }
+                    state.CountPoint();
                     currentRing.Add(new VectorTilePoint(
                         x / (double)extent,
                         y / (double)extent));
@@ -487,11 +529,9 @@ internal static class VectorTileDecoder
             throw new InvalidDataException(
                 "The vector tile contains an unclosed polygon ring.");
         }
-        AddCompletedPolygon(
-            polygons,
-            currentRings,
-            ref tessellator,
-            ref trianglePointCount);
+        state.CompletePolygon(polygons, currentRings, ref trianglePointCount);
+        if (exteriorClockwise == false)
+            state.ReversedFeatures++;
         return polygons.ToArray();
     }
 
@@ -499,32 +539,24 @@ internal static class VectorTileDecoder
         List<VectorTilePolygon> polygons,
         List<VectorTileRing> currentRings,
         List<VectorTilePoint> points,
-        ref Tess? tessellator,
+        ref bool? exteriorClockwise,
+        ref DecodeState state,
         ref int trianglePointCount)
     {
-        if (points.Count < 3)
-        {
-            throw new InvalidDataException(
-                "The vector tile contains a polygon ring with fewer than three points.");
-        }
-        double signedArea = GetSignedArea(points);
+        double signedArea = points.Count < 3 ? 0 : GetSignedArea(points);
         if (!double.IsFinite(signedArea) || Math.Abs(signedArea) <= 1e-15)
         {
-            throw new InvalidDataException(
-                "The vector tile contains a degenerate polygon ring.");
+            state.SkippedRings++;
+            return;
         }
-        if (signedArea > 0)
+
+        // Some encoders wind every ring backwards. Only relative winding matters
+        // for grouping holes; preserve the encoded vertex order.
+        bool clockwise = signedArea > 0;
+        exteriorClockwise ??= clockwise;
+        if (clockwise == exteriorClockwise)
         {
-            AddCompletedPolygon(
-                polygons,
-                currentRings,
-                ref tessellator,
-                ref trianglePointCount);
-        }
-        else if (currentRings.Count == 0)
-        {
-            throw new InvalidDataException(
-                "The vector tile polygon starts with an interior ring.");
+            state.CompletePolygon(polygons, currentRings, ref trianglePointCount);
         }
         currentRings.Add(new VectorTileRing(points.ToArray()));
     }
@@ -619,7 +651,7 @@ internal static class VectorTileDecoder
         ReadOnlySpan<byte> feature,
         IReadOnlyList<string> keys,
         IReadOnlyList<VectorTileValue> values,
-        ref int propertyCount,
+        ref DecodeState state,
         CancellationToken cancellationToken)
     {
         List<uint> tags = [];
@@ -659,12 +691,13 @@ internal static class VectorTileDecoder
         }
         int featurePropertyCount = tags.Count / 2;
         if (featurePropertyCount > MaximumPropertiesPerFeature ||
-            propertyCount > MaximumProperties - featurePropertyCount)
+            state.PropertyCount > MaximumProperties - featurePropertyCount)
         {
+            state.Issue = FeatureIssue.Limit;
             throw new InvalidDataException(
                 "The vector tile contains too many feature properties.");
         }
-        propertyCount += featurePropertyCount;
+        state.PropertyCount += featurePropertyCount;
 
         VectorTileProperty[] properties = new VectorTileProperty[featurePropertyCount];
         for (int index = 0; index < properties.Length; index++)

@@ -350,7 +350,7 @@ internal sealed partial class AzureTileAcquisitionSession : RasterTileAcquisitio
         {
             features = VectorTileDecoder.Decode(
                 encoded.Memory.Span,
-                cancellationToken);
+                cancellationToken, id);
         }
         double downloadMilliseconds =
             Stopwatch.GetElapsedTime(downloadStarted).TotalMilliseconds -

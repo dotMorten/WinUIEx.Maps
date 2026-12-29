@@ -60,7 +60,7 @@ public sealed class TileRequest
         if (tile.Length > 4 * 1024 * 1024)
             throw new ArgumentOutOfRangeException(nameof(tile));
         Answer(true);
-        Features = VectorTileDecoder.Decode(tile, _token);
+        Features = VectorTileDecoder.Decode(tile, _token, Id);
     }
 
     /// <summary>Starts a vector result without serializing geometry to MVT.</summary>

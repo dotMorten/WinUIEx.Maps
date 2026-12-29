@@ -2246,4 +2246,20 @@ internal sealed class MapControlEventSource : EventSource
         if (IsEnabled(EventLevel.Verbose, Keywords.VectorTiles | Keywords.Cache))
             WriteEvent(103, retainedTiles, compatibleGround);
     }
+
+    [Event(104, Level = EventLevel.Warning, Keywords = Keywords.VectorTiles | Keywords.Errors)]
+    public void VectorTilePolygonWarning(int zoom, int x, int y,
+        int reversedWindingFeatureCount, int skippedRingCount, int skippedFeatureCount)
+    {
+        if (IsEnabled(EventLevel.Warning, Keywords.VectorTiles | Keywords.Errors))
+            WriteEvent(104, zoom, x, y, reversedWindingFeatureCount, skippedRingCount, skippedFeatureCount);
+    }
+
+    [Event(105, Level = EventLevel.Warning, Keywords = Keywords.VectorTiles | Keywords.Errors)]
+    public void VectorTileFeatureWarning(int zoom, int x, int y, int layerIndex, int featureIndex,
+        int geometryType, int reason)
+    {
+        if (IsEnabled(EventLevel.Warning, Keywords.VectorTiles | Keywords.Errors))
+            WriteEvent(105, zoom, x, y, layerIndex, featureIndex, geometryType, reason);
+    }
 }

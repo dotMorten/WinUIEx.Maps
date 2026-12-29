@@ -168,7 +168,30 @@ public sealed class VectorTileDecoderTests
     }
 
     [TestMethod]
-    public void DecoderRejectsUnclosedPolygonRing()
+    public void DecoderGroupsRingsByRelativeWindingPerFeatureAndSkipsCollapsedHoles()
+    {
+        byte[] tile = Tile(Layer("land", 100, [], [],
+            Feature([], 3, PolygonGeometry(
+                [(0, 0), (0, 60), (60, 60), (60, 0)],
+                [(10, 10), (30, 10), (30, 30), (10, 30)],
+                [(70, 70), (70, 90), (90, 90), (90, 70)])),
+            Feature([], 3, PolygonGeometry(
+                [(0, 0), (100, 0), (100, 100), (0, 100)],
+                [(10, 10), (20, 10), (30, 10)],
+                [(25, 25), (25, 75), (75, 75), (75, 25)]))));
+
+        var features = VectorTileDecoder.Decode(tile).Features;
+        Assert.HasCount(2, features);
+        Assert.HasCount(2, features[0].Polygons);
+        Assert.AreEqual(0.32, TriangleArea(features[0].Polygons[0].FillTriangles), 0.000001);
+        Assert.AreEqual(0.04, TriangleArea(features[0].Polygons[1].FillTriangles), 0.000001);
+        var polygon = Assert.ContainsSingle(features[1].Polygons);
+        Assert.HasCount(2, polygon.Rings);
+        Assert.AreEqual(0.75, TriangleArea(polygon.FillTriangles), 0.000001);
+    }
+
+    [TestMethod]
+    public void DecoderSkipsUnclosedPolygonRing()
     {
         byte[] tile = Tile(Layer(
             "land",
@@ -181,8 +204,7 @@ public sealed class VectorTileDecoderTests
                 MultiLineGeometry(
                     [(0, 0), (100, 0), (100, 100), (0, 100)]))));
 
-        Assert.ThrowsExactly<InvalidDataException>(
-            () => VectorTileDecoder.Decode(tile));
+        Assert.IsEmpty(VectorTileDecoder.Decode(tile).Features);
     }
 
     [TestMethod]
@@ -230,7 +252,7 @@ public sealed class VectorTileDecoderTests
     }
 
     [TestMethod]
-    public void DecoderRejectsInteriorRingBeforeExterior()
+    public void DecoderPreservesCounterclockwiseExteriorVertexOrder()
     {
         byte[] tile = Tile(Layer(
             "land",
@@ -243,12 +265,16 @@ public sealed class VectorTileDecoderTests
                 PolygonGeometry(
                     [(25, 25), (25, 75), (75, 75), (75, 25)]))));
 
-        Assert.ThrowsExactly<InvalidDataException>(
-            () => VectorTileDecoder.Decode(tile));
+        var feature = Assert.ContainsSingle(VectorTileDecoder.Decode(tile).Features);
+        var ring = Assert.ContainsSingle(Assert.ContainsSingle(feature.Polygons).Rings);
+        Assert.AreSequenceEqual(new VectorTilePoint[]
+        {
+            new(0.25, 0.25), new(0.25, 0.75), new(0.75, 0.75), new(0.75, 0.25)
+        }, ring.Points);
     }
 
     [TestMethod]
-    public void DecoderRejectsDegeneratePolygonRing()
+    public void DecoderSkipsCollapsedPolygonWithoutLosingOtherFeatures()
     {
         byte[] tile = Tile(Layer(
             "land",
@@ -259,10 +285,11 @@ public sealed class VectorTileDecoderTests
                 [],
                 3,
                 PolygonGeometry(
-                    [(0, 0), (25, 0), (50, 0)]))));
+                    [(0, 0), (25, 0), (50, 0)])),
+            Feature([], 1, MoveTo((25, 75)))));
 
-        Assert.ThrowsExactly<InvalidDataException>(
-            () => VectorTileDecoder.Decode(tile));
+        var feature = Assert.ContainsSingle(VectorTileDecoder.Decode(tile).Features);
+        Assert.AreEqual(new VectorTilePoint(0.25, 0.75), Assert.ContainsSingle(feature.Points));
     }
 
     [TestMethod]
@@ -282,7 +309,7 @@ public sealed class VectorTileDecoderTests
     }
 
     [TestMethod]
-    public void DecoderRejectsOutOfRangePropertyTags()
+    public void DecoderSkipsOutOfRangePropertyTags()
     {
         byte[] tile = Tile(Layer(
             "poi",
@@ -291,8 +318,15 @@ public sealed class VectorTileDecoderTests
             [StringValue("value")],
             Feature([1, 0], 1, MoveTo((1, 1)))));
 
-        Assert.ThrowsExactly<InvalidDataException>(
-            () => VectorTileDecoder.Decode(tile));
+        Assert.IsEmpty(VectorTileDecoder.Decode(tile).Features);
+    }
+
+    [TestMethod]
+    public void DecoderDoesNotRecoverFromPropertyBudgetViolations()
+    {
+        byte[] tile = Tile(Layer("poi", 4096, ["key"], [StringValue("value")],
+            Feature(new uint[2050], 1, MoveTo((1, 1))), Feature([], 1, MoveTo((2, 2)))));
+        Assert.ThrowsExactly<InvalidDataException>(() => VectorTileDecoder.Decode(tile));
     }
 
     [TestMethod]
@@ -1608,7 +1642,7 @@ public sealed class VectorTileDecoderTests
     }
 
     [TestMethod]
-    public void DecoderRejectsPointFeaturesWithoutGeometry()
+    public void DecoderSkipsPointFeaturesWithoutGeometry()
     {
         byte[] tile = Tile(Layer(
             "poi",
@@ -1617,12 +1651,11 @@ public sealed class VectorTileDecoderTests
             [],
             Feature([], 1)));
 
-        Assert.ThrowsExactly<InvalidDataException>(
-            () => VectorTileDecoder.Decode(tile));
+        Assert.IsEmpty(VectorTileDecoder.Decode(tile).Features);
     }
 
     [TestMethod]
-    public void DecoderRejectsLineWithFewerThanTwoPoints()
+    public void DecoderSkipsLineWithFewerThanTwoPoints()
     {
         byte[] tile = Tile(Layer(
             "roads",
@@ -1631,8 +1664,7 @@ public sealed class VectorTileDecoderTests
             [],
             Feature([], 2, MoveTo((1, 1)))));
 
-        Assert.ThrowsExactly<InvalidDataException>(
-            () => VectorTileDecoder.Decode(tile));
+        Assert.IsEmpty(VectorTileDecoder.Decode(tile).Features);
     }
 
     private static void AssertProperty(
@@ -1657,7 +1689,7 @@ public sealed class VectorTileDecoderTests
         Assert.AreEqual(expected, actual);
     }
 
-    private static byte[] Tile(params byte[][] layers)
+    internal static byte[] Tile(params byte[][] layers)
     {
         List<byte> tile = [];
         foreach (byte[] layer in layers)
@@ -1667,7 +1699,7 @@ public sealed class VectorTileDecoderTests
         return tile.ToArray();
     }
 
-    private static byte[] Layer(
+    internal static byte[] Layer(
         string name,
         uint extent,
         string[] keys,
@@ -1693,7 +1725,7 @@ public sealed class VectorTileDecoderTests
         return layer.ToArray();
     }
 
-    private static byte[] Feature(
+    internal static byte[] Feature(
         uint[] tags,
         uint geometryType,
         params uint[] geometry)

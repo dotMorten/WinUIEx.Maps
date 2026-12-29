@@ -145,7 +145,7 @@ internal sealed class AzureOverlayAcquisitionSession : RasterTileAcquisitionSess
         if (encoded.Length > MaximumEncodedVectorTileBytes)
             throw new InvalidDataException("The traffic tile exceeds the encoded size limit.");
         long started = Stopwatch.GetTimestamp();
-        VectorTileFeatureCollection features = VectorTileDecoder.Decode(encoded.Span, cancellationToken);
+        VectorTileFeatureCollection features = VectorTileDecoder.Decode(encoded.Span, cancellationToken, id);
         VectorStyleAssets assets = flowStyle is { } style
             ? CreateFlowStyle(features, style, cancellationToken)
             : CreateIncidentStyle(features, cancellationToken);
