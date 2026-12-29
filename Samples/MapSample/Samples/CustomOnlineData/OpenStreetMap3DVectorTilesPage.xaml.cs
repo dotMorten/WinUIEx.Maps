@@ -3,11 +3,11 @@ using System;
 using Windows.Devices.Geolocation;
 using WinUIEx.Maps;
 
-namespace MapSample.Samples.Maps;
+namespace MapSample.Samples.CustomOnlineData;
 
-public sealed partial class OpenStreetMapVectorTilesPage : Page
+public sealed partial class OpenStreetMap3DVectorTilesPage : Page
 {
-    public OpenStreetMapVectorTilesPage()
+    public OpenStreetMap3DVectorTilesPage()
     {
         InitializeComponent();
         Map.Center = new Geopoint(new BasicGeoposition

@@ -45,4 +45,4 @@ usage policy linked in the guide, including identification and caching. Don't
 bulk download or prefetch from them.
 
 [Raster guide and provider policy](../../../docs/custom-raster-tiles.md) |
-[OpenStreetMap sample](../../../Samples/MapSample/Samples/Maps/OpenStreetMapPage.xaml.cs)
+[OpenStreetMap sample](../../../Samples/MapSample/Samples/CustomOnlineData/OpenStreetMapPage.xaml.cs)

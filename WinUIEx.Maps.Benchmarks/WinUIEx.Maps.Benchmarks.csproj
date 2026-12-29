@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\WinUIEx.Maps\WinUIEx.Maps.csproj" />
+    <ProjectReference Include="..\Samples\WinUIEx.Maps.Extras\WinUIEx.Maps.Extras.csproj" />
   </ItemGroup>
 
   <ItemGroup>

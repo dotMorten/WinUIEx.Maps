@@ -131,10 +131,10 @@ public class MapLayer : DependencyObject
 
     internal long Revision => _revision;
 
-    internal void NotifyChanged(DependencyProperty property)
+    internal void NotifyChanged(DependencyProperty property, bool styleOnly = false)
     {
         long revision = ++_revision;
-        Changed?.Invoke(this, new MapLayerChangedEventArgs(property, revision));
+        Changed?.Invoke(this, new MapLayerChangedEventArgs(property, revision, styleOnly));
     }
 
     private static void OnLayerPropertyChanged(
@@ -213,8 +213,9 @@ public class MapLayer : DependencyObject
 
 internal sealed class MapLayerChangedEventArgs(
     DependencyProperty property,
-    long revision) : EventArgs
+    long revision, bool styleOnly = false) : EventArgs
 {
+    internal bool StyleOnly { get; } = styleOnly;
     internal DependencyProperty Property { get; } = property;
 
     internal long Revision { get; } = revision;

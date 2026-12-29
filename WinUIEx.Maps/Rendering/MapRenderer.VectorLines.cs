@@ -31,6 +31,8 @@ internal sealed partial class MapRenderer
             return false;
         }
 
+        if (state.GroundPaint is not null)
+            layer = layer with { StyleState = state.GroundPaint };
         ulong fallbackMask = GetFallbackZoomMask(state);
         if (_vectorLineFrameCache is { } cached &&
             cached.MatchesConfiguration(
@@ -108,6 +110,7 @@ internal sealed partial class MapRenderer
                         pendingOrder.Sort(CompareVectorLineBatches);
                         DrawReusedVectorLines(
                             context,
+                            layer.StyleState,
                             cached,
                             pendingBatches,
                             pendingOrder,
@@ -124,7 +127,7 @@ internal sealed partial class MapRenderer
                             DrawGpuGeometryBuffer(
                                 context,
                                 batch.Buffer,
-                                batch.Key.Color,
+                                batch.Key.DrawColor(layer.StyleState),
                                 premultiplied: true,
                                 panTransform);
                         }
@@ -224,7 +227,7 @@ internal sealed partial class MapRenderer
                 // streaming the same vertices through the dynamic discard buffer.
                 foreach (var batch in cachedBatches)
                     if (IsVectorOrderVisible(batch.Key.StyleLayerOrder))
-                        DrawGpuGeometryBuffer(context, batch.Buffer, batch.Key.Color, premultiplied: true);
+                        DrawGpuGeometryBuffer(context, batch.Buffer, batch.Key.DrawColor(layer.StyleState), premultiplied: true);
             }
             else
             {
@@ -233,7 +236,7 @@ internal sealed partial class MapRenderer
                     if (!IsVectorOrderVisible(key.StyleLayerOrder))
                         continue;
                     NativeGeometryBuffer buffer = batches[key];
-                    DrawGeometryBuffer(context, buffer, key.Color, premultiplied: true);
+                    DrawGeometryBuffer(context, buffer, key.DrawColor(layer.StyleState), premultiplied: true);
                     result.DrawCallCount += buffer.Chunks.Count;
                 }
             }
@@ -345,6 +348,7 @@ internal sealed partial class MapRenderer
 
     private void DrawReusedVectorLines(
         IntPtr context,
+        VectorStyleState? paint,
         VectorLineFrameCache cached,
         IReadOnlyDictionary<VectorLineBatchKey, List<PendingGeometryDraw>> pending,
         IReadOnlyList<VectorLineBatchKey> pendingOrder,
@@ -368,7 +372,7 @@ internal sealed partial class MapRenderer
                 DrawGpuGeometryBuffer(
                     context,
                     batch.Buffer,
-                    batch.Key.Color,
+                    batch.Key.DrawColor(paint),
                     premultiplied: true,
                     panTransform);
             }
@@ -378,7 +382,7 @@ internal sealed partial class MapRenderer
                 if (!IsVectorOrderVisible(key.StyleLayerOrder))
                     continue;
                 foreach (var draw in pending[key])
-                    pendingResult.DrawCallCount += DrawPendingGeometry(context, draw, key.Color);
+                    pendingResult.DrawCallCount += DrawPendingGeometry(context, draw, key.DrawColor(paint));
             }
         }
     }
@@ -1880,7 +1884,11 @@ internal sealed partial class MapRenderer
     private readonly record struct VectorLineBatchKey(
         int StyleLayerOrder,
         int PassOrder,
-        Vector4 Color);
+        Vector4 Color)
+    {
+        internal Vector4 DrawColor(VectorStyleState? paint) =>
+            paint?.Resolve(StyleLayerOrder, false, Color) ?? Color;
+    }
 
     private static int CompareVectorLineBatches(
         VectorLineBatchKey left,
@@ -1912,7 +1920,7 @@ internal sealed partial class MapRenderer
         int vertexCount,
         long byteSize) : IDisposable
     {
-        private long Generation { get; } = state.Generation;
+        private long Generation { get; } = state.GroundGeneration;
         private int TileZoom { get; } = state.Scene!.TileZoom;
 
         private long SceneVersion { get; } = state.SceneVersion;
@@ -1947,9 +1955,8 @@ internal sealed partial class MapRenderer
             double currentViewportWidth,
             double currentViewportHeight) =>
             layer.RuntimeId == currentLayer.RuntimeId &&
-            layer.Style == currentLayer.Style &&
             layer.Opacity == currentLayer.Opacity &&
-            Generation == currentState.Generation &&
+            Generation == currentState.GroundGeneration &&
             TileZoom == currentState.Scene?.TileZoom &&
             fallbackMask == currentFallbackMask &&
             zoom == currentZoom &&

@@ -19,6 +19,7 @@
     <Platform Name="x86" />
   </Configurations>
   <Folder Name="/Samples/">
+    <Project Path="Samples/WinUIEx.Maps.Extras/WinUIEx.Maps.Extras.csproj" />
     <Project Path="Samples/MapSample/MapSample.csproj">
       <Platform Solution="*|ARM64" Project="ARM64" />
       <Platform Solution="*|x64" Project="x64" />

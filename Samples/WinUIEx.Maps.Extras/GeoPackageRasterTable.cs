@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using System;
 using System.Collections.Immutable;
 using System.IO;
@@ -5,10 +6,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using WinUIEx.Maps;
 
-namespace MapSample.Providers;
+namespace WinUIEx.Maps.Extras;
 
-// Open on a worker before constructing GeoPackageTileLayer on the UI thread.
-internal sealed class GeoPackageRasterSource
+internal sealed class GeoPackageRasterTable
 {
     private const double HalfWorld = Math.PI * 6378137;
     internal readonly record struct Matrix(int X, int Y, int Width, int Height);
@@ -18,12 +18,12 @@ internal sealed class GeoPackageRasterSource
     internal int TileSize { get; }
     internal ImmutableDictionary<int, Matrix> Levels { get; }
 
-    private GeoPackageRasterSource(string path, string table, TileLayerBounds bounds, int size,
+    private GeoPackageRasterTable(string path, string table, TileLayerBounds bounds, int size,
         ImmutableDictionary<int, Matrix> levels)
     {
         _path = path;
         _sql = $"""
-            SELECT tile_data FROM {GeoPackage.Quote(table)}
+            SELECT tile_data FROM {GeoPackageSource.Quote(table)}
             WHERE zoom_level=$z AND tile_column=$x AND tile_row=$y
             """;
         Bounds = bounds;
@@ -31,14 +31,10 @@ internal sealed class GeoPackageRasterSource
         Levels = levels;
     }
 
-    internal static GeoPackageRasterSource Open(string path, string table, CancellationToken token)
+    internal static GeoPackageRasterTable Open(SqliteConnection db, string path, string table, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        using var db = GeoPackage.Connect(path);
-        db.Open();
         using var command = db.CreateCommand();
-        command.CommandText = "PRAGMA trusted_schema = OFF";
-        command.ExecuteNonQuery();
         command.Parameters.AddWithValue("$table", table);
         command.CommandText = """
             SELECT s.min_x, s.min_y, s.max_x, s.max_y, m.zoom_level, m.matrix_width, m.matrix_height,
@@ -93,7 +89,7 @@ internal sealed class GeoPackageRasterSource
             request.SetEmpty();
             return ValueTask.CompletedTask;
         }
-        using var db = GeoPackage.Connect(_path);
+        using var db = GeoPackageSource.Connect(_path);
         db.Open();
         using var command = db.CreateCommand();
         command.CommandText = "PRAGMA trusted_schema = OFF";

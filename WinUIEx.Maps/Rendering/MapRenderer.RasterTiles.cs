@@ -91,6 +91,9 @@ internal sealed partial class MapRenderer
             if (clearExistingTiles)
             {
                 state.RefreshTimestamp = 0;
+                state.Restyling = false;
+                state.GroundComparison = null;
+                state.GroundPaint = null;
                 RemoveRasterTilesLocked(sourceId);
                 RemoveVectorTilesLocked(
                     sourceId,
@@ -105,6 +108,8 @@ internal sealed partial class MapRenderer
                 UpdateCachedFallbackTileZooms(sourceId, state, scene.TileZoom);
             }
 
+            if (clearExistingTiles || generationChanged)
+                state.GroundGeneration = generation;
             state.Generation = generation;
             state.SceneVersion = sceneVersion;
             state.Scene = scene;
@@ -155,13 +160,17 @@ internal sealed partial class MapRenderer
         RequestRender();
     }
 
-    internal void RefreshRasterTileSource(long sourceId, long generation)
+    internal void RefreshRasterTileSource(long sourceId, long generation, bool restyle = false)
     {
         lock (RenderLock)
         {
             if (_rasterLayers.TryGetValue(sourceId, out RasterLayerState? state))
             {
                 state.Generation = generation;
+                state.Restyling = restyle;
+                state.GroundComparison = null;
+                if (!restyle)
+                    state.GroundGeneration = generation;
                 state.RefreshTimestamp = Stopwatch.GetTimestamp();
                 _pendingRasterTiles.RemoveSource(sourceId);
             }
@@ -1460,6 +1469,10 @@ internal sealed partial class MapRenderer
     private sealed class RasterLayerState
     {
         internal long Generation;
+        internal long GroundGeneration;
+        internal bool Restyling;
+        internal Lazy<VectorStyleState?>? GroundComparison;
+        internal VectorStyleState? GroundPaint;
         internal long RefreshTimestamp;
         internal long SceneVersion;
         internal long CoverageStartTimestamp;

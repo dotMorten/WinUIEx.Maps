@@ -35,10 +35,11 @@
     <Authors>Morten Nielsen - https://xaml.dev</Authors>
     <Company>Morten Nielsen - https://xaml.dev</Company>
     <PackageIcon>logo.png</PackageIcon>
-    <Version>1.1.1</Version>
-    <Description>A WinUI 3 map control with Azure Maps vector and raster basemaps, custom tile layers, map elements, and using Direct3D rendering.</Description>
+    <Version>1.2.0</Version>
+    <Description>WinUIEx.Maps is a high-performance DirectX WinUI 3 map control with Azure Maps raster and vector basemaps built-in, as well as extension points for custom vector and raster data.</Description>
     <PackageReleaseNotes>
-       - Fixed an intermittent startup crash that could occur when a MapControl was resized during initial layout while its first frame was still rendering. The fix also improves overall resize performance.
+       - Overall performance improvements.
+       - Added ability to update vector styles without a full render refresh.
    </PackageReleaseNotes>
   </PropertyGroup>
 

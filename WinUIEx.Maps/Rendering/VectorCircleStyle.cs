@@ -7,7 +7,7 @@ internal sealed partial class VectorStyle
 {
     internal VectorCircleStyleLayer[] CircleLayers { get; private init; } = [];
 
-    private static VectorStyleLayerParseResult TryParseCircleLayer(
+    internal static VectorStyleLayerParseResult TryParseCircleLayer(
         JsonElement layer, IReadOnlySet<string>? sources, int order,
         out VectorCircleStyleLayer? parsed)
     {
@@ -153,10 +153,11 @@ internal sealed partial class VectorStyleAssets
 
     private void ResolveCircles(VectorTileFeatureCollection features, double zoom,
         VectorStyleResultBuilder<VectorTileSymbol> symbols,
-        ref VectorStyleResolutionCounts counts, CancellationToken cancellationToken)
+        ref VectorStyleResolutionCounts counts, CancellationToken cancellationToken, VectorStyleState? styleState)
     {
-        foreach (var layer in _style.CircleLayers)
+        foreach (var original in _style.CircleLayers)
         {
+            var layer = styleState?.Resolve(original) ?? original;
             cancellationToken.ThrowIfCancellationRequested();
             var visibility = layer.EvaluateVisibility(zoom);
             if (visibility != VectorStyleVisibilityResult.Visible)

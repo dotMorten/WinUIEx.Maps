@@ -1,23 +1,26 @@
 using System.Text.Json.Nodes;
 
-namespace MapSample.Providers;
+namespace WinUIEx.Maps.Extras;
 
-// The subset of Style Spec used by the sample. Layers are drawn in declaration order.
-internal sealed class VectorStyleBuilder
+/// <summary>Builds a Style Spec version 8 document with layers drawn in declaration order.</summary>
+public sealed class VectorStyleBuilder
 {
     private readonly JsonArray _layers = new();
     private readonly JsonObject _style;
 
-    internal VectorStyleBuilder() => _style = new JsonObject { ["version"] = 8, ["layers"] = _layers };
+    /// <summary>Starts a style with no layers.</summary>
+    public VectorStyleBuilder() => _style = new JsonObject { ["version"] = 8, ["layers"] = _layers };
 
-    internal VectorStyleBuilder Fill(string source, string color)
+    /// <summary>Adds a solid polygon fill using the source-layer name as the style layer ID.</summary>
+    public VectorStyleBuilder Fill(string source, string color)
     {
         var layer = AddLayer(source, source, "fill", 0, null);
         layer["paint"] = new JsonObject { ["fill-color"] = color };
         return this;
     }
 
-    internal VectorStyleBuilder Line(string id, string source, JsonNode color, JsonNode width,
+    /// <summary>Adds a line layer with constant or expression-based color and width, optional filtering and dash pattern.</summary>
+    public VectorStyleBuilder Line(string id, string source, JsonNode color, JsonNode width,
         int minZoom = 0, JsonArray? filter = null, double[]? dash = null,
         bool roundJoin = false, bool roundCap = false)
     {
@@ -43,7 +46,8 @@ internal sealed class VectorStyleBuilder
         return this;
     }
 
-    internal VectorStyleBuilder LineLabel(string id, string source, JsonNode text, string color,
+    /// <summary>Adds repeated text labels that follow lines, with a halo and spacing in pixels.</summary>
+    public VectorStyleBuilder LineLabel(string id, string source, JsonNode text, string color,
         string halo, double haloWidth, double size, double spacing, int minZoom, JsonArray? filter = null)
     {
         var layer = AddLayer(id, source, "symbol", minZoom, filter);
@@ -75,16 +79,24 @@ internal sealed class VectorStyleBuilder
         return layer;
     }
 
-    internal string Build() => _style.ToJsonString();
+    /// <summary>Serializes the current style and its ordered layers to JSON.</summary>
+    public string Build() => _style.ToJsonString();
 
-    internal static JsonArray Get(string field) => new("get", field);
-    internal static JsonArray HasText(string field) => new("!=", field, "");
-    internal static JsonArray In(string field, params string[] values) => new(["in", field, .. values]);
-    internal static JsonArray NotIn(string field, params string[] values) => new(["!in", field, .. values]);
-    internal static JsonArray All(params JsonArray[] filters) => new(["all", .. filters]);
-    internal static JsonArray Concat(params JsonNode[] parts) => new(["concat", .. parts]);
+    /// <summary>Creates an expression that reads a feature property.</summary>
+    public static JsonArray Get(string field) => new("get", field);
+    /// <summary>Creates a filter comparing a property against the empty string.</summary>
+    public static JsonArray HasText(string field) => new("!=", field, "");
+    /// <summary>Creates a filter accepting any of the specified property values.</summary>
+    public static JsonArray In(string field, params string[] values) => new(["in", field, .. values]);
+    /// <summary>Creates a filter excluding the specified property values.</summary>
+    public static JsonArray NotIn(string field, params string[] values) => new(["!in", field, .. values]);
+    /// <summary>Creates a filter requiring every supplied filter to match.</summary>
+    public static JsonArray All(params JsonArray[] filters) => new(["all", .. filters]);
+    /// <summary>Creates an expression joining literal text and expression results.</summary>
+    public static JsonArray Concat(params JsonNode[] parts) => new(["concat", .. parts]);
 
-    internal static JsonArray Match(string field, JsonNode fallback, params (string Key, JsonNode Value)[] cases)
+    /// <summary>Maps a feature property to a result by key, using the fallback when no key matches.</summary>
+    public static JsonArray Match(string field, JsonNode fallback, params (string Key, JsonNode Value)[] cases)
     {
         var expression = new JsonArray("match", Get(field));
         foreach (var (key, value) in cases)
@@ -96,7 +108,8 @@ internal sealed class VectorStyleBuilder
         return expression;
     }
 
-    internal static JsonArray Zoom(params (double Level, JsonNode Value)[] stops)
+    /// <summary>Creates an expression that interpolates linearly between stops supplied in increasing zoom order.</summary>
+    public static JsonArray Zoom(params (double Level, JsonNode Value)[] stops)
     {
         var expression = new JsonArray("interpolate", new JsonArray("linear"), new JsonArray("zoom"));
         foreach (var (level, value) in stops)

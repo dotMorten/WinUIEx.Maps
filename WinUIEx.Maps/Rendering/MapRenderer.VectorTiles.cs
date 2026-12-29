@@ -40,6 +40,83 @@ internal sealed partial class MapRenderer
         _vectorSymbolFrameBuildCount;
 
 
+    internal bool HasVectorStyleRefresh(RasterTileKey key, long generation)
+    {
+        lock (RenderLock)
+            return _rasterLayers.TryGetValue(key.SourceId, out var state) &&
+                state.Generation == generation && state.RefreshTimestamp != 0 &&
+                (state.Restyling || _vectorTiles.ContainsKey(key));
+    }
+
+    internal VectorTileFeatureCollection? GetRetainedVectorFeatures(
+        RasterTileKey key, long generation, VectorStyleAssets assets, int style)
+    {
+        VectorStyleAssets? previous;
+        Lazy<VectorStyleState?>? comparison;
+        lock (RenderLock)
+        {
+            if (!_rasterLayers.TryGetValue(key.SourceId, out var state) || state.Generation != generation)
+                return null;
+            if (!state.Restyling)
+                return _vectorTiles.GetValueOrDefault(key)?.IdentifyFeatures;
+            previous = state.VectorStyleAssets;
+            var paint = state.GroundPaint;
+            comparison = previous is not null
+                ? state.GroundComparison ??= new(() => assets.ReconcileGround(previous, paint))
+                : null;
+        }
+
+        // Compare documents on the acquisition worker, outside the render lock.
+        var ground = comparison?.Value;
+        lock (RenderLock)
+        {
+            if (!_rasterLayers.TryGetValue(key.SourceId, out var state) || state.Generation != generation)
+                return null;
+            if (state.Restyling)
+            {
+                state.Restyling = false;
+                state.GroundComparison = null;
+                RemoveVectorSpriteTextures(key.SourceId);
+                int retained = 0;
+                if (comparison is not null)
+                {
+                    // Switch all zoom levels together, including offscreen and fallback tiles.
+                    // Keep them due for bounded texture preparation when they become active.
+                    foreach (var (tileKey, tile) in _vectorTiles)
+                    {
+                        if (tileKey.SourceId != key.SourceId)
+                            continue;
+                        _vectorTiles[tileKey] = new(tile.IdentifyFeatures, assets, style)
+                        {
+                            ReadyTimestamp = tile.ReadyTimestamp,
+                            ContentTimestamp = 0,
+                        };
+                        retained++;
+                    }
+                    if (ground is null)
+                        OnVectorTilesChanged(disposeGeometryCaches: true, key.SourceId);
+                    else
+                        ClearVectorSymbolFrameCaches();
+                }
+                else
+                {
+                    RemoveVectorTilesLocked(key.SourceId, releaseGeometryCaches: true);
+                    state.FallbackTileZooms.Clear();
+                    state.RefreshTimestamp = 0;
+                }
+                if (ground is null)
+                    state.GroundGeneration = generation;
+                state.GroundPaint = ground;
+                state.VectorStyleAssets = assets;
+                _extrusionCoverageInvalidated |= assets.HasExtrusions || previous?.HasExtrusions == true;
+                _lastVectorAccessibilityCacheKey = null;
+                MapControlEventSource.Log.VectorStyleRebound(retained, ground is null ? 0 : 1);
+                RequestRender();
+            }
+            return _vectorTiles.GetValueOrDefault(key)?.IdentifyFeatures;
+        }
+    }
+
     /// <summary>
     /// Reserves shared tile-pipeline capacity, registers referenced sprite crops with the
     /// icon upload pipeline, and queues decoded features for generation-checked commit.
@@ -180,7 +257,11 @@ internal sealed partial class MapRenderer
             if (state.VectorStyleAssets?.HasExtrusions != true && completed.Tile.StyleAssets.HasExtrusions)
                 _extrusionCoverageInvalidated = true;
             state.VectorStyleAssets = completed.Tile.StyleAssets;
-            OnVectorTilesChanged(disposeGeometryCaches: replacing, completed.Tile.Key.SourceId);
+            if (state.GroundPaint is not null && previous?.ContentTimestamp == 0 &&
+                ReferenceEquals(previous.IdentifyFeatures, completed.Tile.Features))
+                ClearVectorSymbolFrameCaches();
+            else
+                OnVectorTilesChanged(disposeGeometryCaches: replacing, completed.Tile.Key.SourceId);
             acceptedCount++;
             acceptedPointCount += completed.Tile.Features.PointCount;
             preparedSpriteCount += completed.Tile.SpriteTextures.Length;
@@ -242,7 +323,8 @@ internal sealed partial class MapRenderer
 
         VectorRenderResult renderResult = default;
         VectorSymbolRenderCacheKey cacheKey = new(
-            layer,
+            layer with { StyleState = null },
+            layer.StyleState?.SymbolRevision ?? 0,
             _vectorTileVersion,
             _iconTextureVersion,
             _deviceEpoch,
@@ -490,7 +572,8 @@ internal sealed partial class MapRenderer
         tile.MarkUsed();
         VectorSymbolResolution resolution = tile.GetSymbols(
             _displayZoom,
-            Volatile.Read(ref _textScaleFactor));
+            Volatile.Read(ref _textScaleFactor),
+            layer.StyleState);
         VectorTileSymbol[] symbols = resolution.Symbols;
         renderResult.GlyphCandidateCount += resolution.ResolvedGlyphCount;
         renderResult.EvaluationFailureCount +=
@@ -1355,12 +1438,21 @@ internal sealed partial class MapRenderer
         double pathLength = distances[^1];
         double minimumOffset = double.PositiveInfinity;
         double maximumOffset = double.NegativeInfinity;
+        double reach = 0;
         VectorTileSymbol? textSymbol = null;
         foreach (int index in group)
         {
             VectorTileSymbol symbol = symbols[index];
             minimumOffset = Math.Min(minimumOffset, symbol.OffsetX - symbol.Width / 2);
             maximumOffset = Math.Max(maximumOffset, symbol.OffsetX + symbol.Width / 2);
+            // Arc distance bounds displacement on a bend. Include the full run's
+            // vertical offset and rotated glyph extents before rejecting any glyphs.
+            for (int i = 0; i < symbol.ComponentCount; i++)
+            {
+                var glyph = symbol.GetComponent(i);
+                reach = Math.Max(reach, Math.Abs(glyph.OffsetX) + Math.Abs(glyph.OffsetY) +
+                    (glyph.Width + glyph.Height) / 2);
+            }
             if (textSymbol is null && symbol.Kind == VectorSymbolKind.Text)
                 textSymbol = symbol;
         }
@@ -1390,6 +1482,8 @@ internal sealed partial class MapRenderer
         double firstCenter = continuousPlacement
             ? symbolLength / 2
             : Math.Min(spacing, placementPathLength) / 2;
+        reach += continuousPlacement ? 0 : MapCamera.LabelCollisionMargin;
+        int segment = 1;
         for (int placementIndex = 0;
             placementIndex < placementCount;
             placementIndex++)
@@ -1397,7 +1491,6 @@ internal sealed partial class MapRenderer
             double centerDistance = firstCenter + (placementIndex * spacing);
             if (!continuousPlacement)
             {
-                int segment = 1;
                 while (segment < anchorDistances.Length - 1 &&
                     anchorDistances[segment] < centerDistance)
                     segment++;
@@ -1429,6 +1522,9 @@ internal sealed partial class MapRenderer
             {
                 continue;
             }
+            if (centerPosition.X < -reach || centerPosition.X > viewportWidth + reach ||
+                centerPosition.Y < -reach || centerPosition.Y > viewportHeight + reach)
+                continue;
             if (firstSymbol.IsClosedLine)
             {
                 MapCamera.UntransformViewportOffset(
@@ -1660,14 +1756,15 @@ internal sealed partial class MapRenderer
             tangent = default;
             return false;
         }
-        int segment = 1;
-        while (segment < distances.Length && distances[segment] < distance)
+        // Lower bound keeps the preceding tangent at an exact vertex, including duplicates.
+        int segment = 1, endIndex = distances.Length - 1;
+        while (segment < endIndex)
         {
-            segment++;
-        }
-        if (segment >= distances.Length)
-        {
-            segment = distances.Length - 1;
+            int middle = (segment + endIndex) / 2;
+            if (distances[middle] < distance)
+                segment = middle + 1;
+            else
+                endIndex = middle;
         }
         MapScreenPoint start = path[segment - 1];
         MapScreenPoint end = path[segment];
@@ -2270,6 +2367,7 @@ internal sealed partial class MapRenderer
         // Entry, resolution records, membership dictionary, and cache lookup overhead.
         private const long RetainedOwnerOverheadBytes = 512;
         private double _resolvedZoom = double.NaN;
+        private long _symbolRevision;
         private double _resolvedTextScaleFactor = double.NaN;
         private VectorSymbolResolution _resolved =
             new([], 0, 0);
@@ -2300,7 +2398,7 @@ internal sealed partial class MapRenderer
         internal IncidentSpatialIndex GetIncidentIndex() =>
             _incidentIndex ??= new IncidentSpatialIndex(features);
 
-        internal long ContentTimestamp { get; } = Stopwatch.GetTimestamp();
+        internal long ContentTimestamp { get; init; } = Stopwatch.GetTimestamp();
         internal long ReadyTimestamp { get; set; } = Stopwatch.GetTimestamp();
 
         internal long LastUsedTimestamp { get; private set; } =
@@ -2325,13 +2423,15 @@ internal sealed partial class MapRenderer
 
         internal VectorSymbolResolution GetSymbols(
             double zoom,
-            double textScaleFactor)
+            double textScaleFactor,
+            VectorStyleState? paint = null)
         {
             // Missing atlas assets may become available before the next zoom.
-            if ((_resolvedZoom != zoom &&
+            long revision = paint?.SymbolRevision ?? 0;
+            if (_symbolRevision != revision || (_resolvedZoom != zoom &&
                     (_resolved.UnavailableGlyphCount != 0 ||
                      _resolved.UnavailableSpriteCount != 0 ||
-                     !styleAssets.CanReuseSymbols(_resolvedZoom, zoom))) ||
+                     !styleAssets.CanReuseSymbols(_resolvedZoom, zoom, paint))) ||
                 _resolvedTextScaleFactor != textScaleFactor ||
                 (_resolved.UnavailableGlyphCount != 0 &&
                     _textResolutionCache?.GlyphVersion != styleAssets.GlyphAtlas.Version))
@@ -2340,7 +2440,9 @@ internal sealed partial class MapRenderer
                     features,
                     zoom,
                     textScaleFactor,
-                    styleAssets.HasTextLayers ? _textResolutionCache ??= new() : null);
+                    styleAssets.HasTextLayers ? _textResolutionCache ??= new() : null,
+                    paint, _geometryMembership);
+                _symbolRevision = revision;
                 // Text layouts are shared with and charged to the per-layer cache.
                 _symbolBytes = _resolved.Symbols.Length == 0 ? 0 :
                     24 + SymbolPayloadBytes + (long)_resolved.IconCount * VectorSymbolLayout.EstimatedBytes;
@@ -2888,6 +2990,7 @@ internal sealed partial class MapRenderer
 
     private readonly record struct VectorSymbolRenderCacheKey(
         LayerRenderSnapshot Layer,
+        long SymbolRevision,
         long VectorTileVersion,
         long IconTextureVersion,
         int DeviceEpoch,

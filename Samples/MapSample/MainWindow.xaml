@@ -65,6 +65,23 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem
+                    AutomationProperties.AutomationId="MapComparisonNavigationItem"
+                    Content="Map comparison"
+                    Tag="map-comparison">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="TwoPage" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItemHeader Content="Custom Online Data" />
+                <NavigationViewItem
+                    AutomationProperties.AutomationId="OpenStreetMap3DVectorTilesNavigationItem"
+                    Content="OpenStreetMap 3D Vector Tiles"
+                    Tag="openstreetmap-vector">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="Globe" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem
                     AutomationProperties.AutomationId="CustomImageTilesNavigationItem"
                     Content="Custom Image tiles"
                     Tag="openstreetmap">
@@ -73,17 +90,26 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem
-                    AutomationProperties.AutomationId="CustomVectorTilesNavigationItem"
-                    Content="Custom vector tiles"
+                    AutomationProperties.AutomationId="ArcGISVectorTilesNavigationItem"
+                    Content="ArcGIS Vector Tiles"
                     Tag="arcgis-vector">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="World" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItemHeader Content="Custom Local Data" />
                 <NavigationViewItem
-                    AutomationProperties.AutomationId="UsgsTopoNavigationItem"
-                    Content="Local Vector Data"
-                    Tag="usgs-topo">
+                    AutomationProperties.AutomationId="GeoPackageNavigationItem"
+                    Content="GeoPackage"
+                    Tag="geopackage">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="World" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem
+                    AutomationProperties.AutomationId="MBTilesNavigationItem"
+                    Content="MBTiles"
+                    Tag="mbtiles">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="World" />
                     </NavigationViewItem.Icon>
@@ -94,22 +120,6 @@
                     Tag="shapefiles">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="World" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem
-                    AutomationProperties.AutomationId="OpenStreetMapVectorTilesNavigationItem"
-                    Content="OpenStreetMap vector tiles"
-                    Tag="openstreetmap-vector">
-                    <NavigationViewItem.Icon>
-                        <SymbolIcon Symbol="Globe" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem
-                    AutomationProperties.AutomationId="MapComparisonNavigationItem"
-                    Content="Map comparison"
-                    Tag="map-comparison">
-                    <NavigationViewItem.Icon>
-                        <SymbolIcon Symbol="TwoPage" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItemHeader Content="Interaction" />

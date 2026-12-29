@@ -1,4 +1,4 @@
-using MapSample.Providers;
+using WinUIEx.Maps.Extras;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using WinUIEx.Maps.Rendering;
 
@@ -50,6 +50,15 @@ public sealed class ShapefileGeometryTests
     }
 
     [TestMethod]
+    public void PointAndPolygonCarryStyleProperties()
+    {
+        var point = Assert.ContainsSingle(Read(1, [(1, 2)], styled: true).Features);
+        var polygon = Assert.ContainsSingle(Read(5, [(0, 0), (0, 5), (5, 5), (5, 0), (0, 0)], [0], styled: true).Features);
+        Assert.AreEqual("park", Assert.ContainsSingle(point.Properties).Value.StringValue);
+        Assert.AreEqual("park", Assert.ContainsSingle(polygon.Properties).Value.StringValue);
+    }
+
+    [TestMethod]
     public void SkipsNullAndRejectsTruncatedArraysAndInvalidParts()
     {
         Assert.IsEmpty(Read(0, []).Features);
@@ -59,7 +68,8 @@ public sealed class ShapefileGeometryTests
         Assert.AreEqual(1, Read(11, [(2, 3)], trim: 8).Features.Length);
     }
 
-    private static VectorTileFeatureCollection Read(int type, (double X, double Y)[] points, int[]? parts = null, int trim = 0)
+    private static VectorTileFeatureCollection Read(int type, (double X, double Y)[] points, int[]? parts = null,
+        int trim = 0, bool styled = false)
     {
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
@@ -89,7 +99,8 @@ public sealed class ShapefileGeometryTests
         stream.SetLength(stream.Length - trim);
         stream.Position = 0;
         var builder = new VectorTileBuilder(new TileId(0, 0, 0), 256, default);
-        ShapefileGeometry.Read(stream, (int)stream.Length, type, TileLayerBounds.World, new(builder, null), "shapes", [], default);
+        ShapefileGeometry.Read(stream, (int)stream.Length, type, TileLayerBounds.World, new(builder, null), "shapes",
+            styled ? [new("kind", "park")] : [], default);
         Assert.AreEqual(xyEnd, stream.Position);
         return builder.Build();
     }

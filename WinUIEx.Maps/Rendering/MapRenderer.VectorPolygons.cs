@@ -34,6 +34,8 @@ internal sealed partial class MapRenderer
             return false;
         }
 
+        if (state.GroundPaint is not null)
+            layer = layer with { StyleState = state.GroundPaint };
         ulong fallbackMask = GetFallbackZoomMask(state);
         bool hasDrawnRelief = false;
         if (_vectorPolygonFrameCache is { } cached &&
@@ -127,7 +129,7 @@ internal sealed partial class MapRenderer
                             DrawGpuGeometryBuffer(
                                 context,
                                 batch.Buffer,
-                                batch.Key.Color,
+                                batch.Key.DrawColor(layer.StyleState),
                                 premultiplied: true,
                                 panTransform);
                         }
@@ -230,7 +232,7 @@ internal sealed partial class MapRenderer
                 if (_vectorPolygonFrameCache is { } retained)
                 {
                     // Draw the immutable upload directly, including on the first frame.
-                    DrawGpuGeometryBuffer(context, retained.Batches[index].Buffer, key.Color, premultiplied: true);
+                    DrawGpuGeometryBuffer(context, retained.Batches[index].Buffer, key.DrawColor(layer.StyleState), premultiplied: true);
                 }
                 else if (key.Kind == VectorPolygonBatchKind.Pattern)
                 {
@@ -246,7 +248,7 @@ internal sealed partial class MapRenderer
                     DrawGeometryBuffer(
                         context,
                         buffer,
-                        key.Color,
+                        key.DrawColor(layer.StyleState),
                         premultiplied: true);
                     result.DrawCallCount += buffer.Chunks.Count;
                 }
@@ -453,7 +455,7 @@ internal sealed partial class MapRenderer
                 DrawGpuGeometryBuffer(
                     context,
                     batch.Buffer,
-                    batch.Key.Color,
+                    batch.Key.DrawColor(layer.StyleState),
                     premultiplied: true,
                     panTransform);
             }
@@ -464,7 +466,7 @@ internal sealed partial class MapRenderer
                     continue;
                 activeFade |= DrawStyleRasterBefore(context, layer, key.StyleLayerOrder, ref hasDrawnRelief);
                 foreach (var draw in pending[key])
-                    pendingResult.DrawCallCount += DrawPendingGeometry(context, draw, key.Color);
+                    pendingResult.DrawCallCount += DrawPendingGeometry(context, draw, key.DrawColor(layer.StyleState));
             }
         }
     }
@@ -1515,7 +1517,11 @@ internal sealed partial class MapRenderer
         VectorPolygonBatchKind Kind,
         Vector4 Color,
         long TextureId = 0,
-        double Opacity = 1);
+        double Opacity = 1)
+    {
+        internal Vector4 DrawColor(VectorStyleState? paint) =>
+            paint?.Resolve(StyleLayerOrder, Kind == VectorPolygonBatchKind.Outline, Color) ?? Color;
+    }
 
     private enum VectorPolygonBatchKind
     {
@@ -1562,7 +1568,7 @@ internal sealed partial class MapRenderer
         int vertexCount,
         long byteSize) : IDisposable
     {
-        private long Generation { get; } = state.Generation;
+        private long Generation { get; } = state.GroundGeneration;
         private int TileZoom { get; } = state.Scene!.TileZoom;
 
         private long SceneVersion { get; } = state.SceneVersion;
@@ -1597,9 +1603,8 @@ internal sealed partial class MapRenderer
             double currentViewportWidth,
             double currentViewportHeight) =>
             layer.RuntimeId == currentLayer.RuntimeId &&
-            layer.Style == currentLayer.Style &&
             layer.Opacity == currentLayer.Opacity &&
-            Generation == currentState.Generation &&
+            Generation == currentState.GroundGeneration &&
             TileZoom == currentState.Scene?.TileZoom &&
             fallbackMask == currentFallbackMask &&
             pitch == currentPitch &&

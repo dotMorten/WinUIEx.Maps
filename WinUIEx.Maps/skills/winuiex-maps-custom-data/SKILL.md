@@ -53,6 +53,6 @@ These providers are **sample code**, not package types. For shapefiles, the
 SBN/SBX index finds candidates; SHX locates their records, not their geography.
 
 [Handler and geometry guide](../../../docs/custom-vector-tiles.md#8-supply-your-own-tile-data) |
-[GeoPackage provider](../../../Samples/MapSample/Providers/GeoPackageTileLayer.cs) and [page](../../../Samples/MapSample/Samples/Maps/UsgsTopoPage.xaml.cs) |
-[Shapefile provider](../../../Samples/MapSample/Providers/ShapefileTileLayer.cs) and [page](../../../Samples/MapSample/Samples/Maps/ShapefilePage.xaml.cs) |
-[Style builder](../../../Samples/MapSample/Providers/VectorStyleBuilder.cs)
+[GeoPackage provider](../../../Samples/WinUIEx.Maps.Extras/GeoPackageSource.cs), [layer](../../../Samples/WinUIEx.Maps.Extras/GeoPackageLayer.cs) and [page](../../../Samples/MapSample/Samples/CustomLocalData/UsgsTopoPage.xaml.cs) |
+[Shapefile provider](../../../Samples/WinUIEx.Maps.Extras/ShapefileSource.cs), [layer](../../../Samples/WinUIEx.Maps.Extras/ShapefileLayer.cs) and [page](../../../Samples/MapSample/Samples/CustomLocalData/ShapefilePage.xaml.cs) |
+[Style builder](../../../Samples/WinUIEx.Maps.Extras/VectorStyleBuilder.cs)

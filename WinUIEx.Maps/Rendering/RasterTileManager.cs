@@ -371,7 +371,7 @@ internal sealed class RasterTileManager : IDisposable
     internal void SetLayers(IReadOnlyList<TileLayerSnapshot> layers)
     {
         List<LayerWorker> removed = [];
-        List<LayerWorker> reset = [];
+        List<SourceReset> reset = [];
         bool hasAzureSource = layers.Any(
             layer => layer.Acquisition.SourceKind == RasterSourceKind.Azure);
         lock (_sync)
@@ -403,12 +403,11 @@ internal sealed class RasterTileManager : IDisposable
                     _workers.Add(layer.RuntimeId, worker);
                     added = true;
                 }
-                if (worker.Update(layer, _scene, _suspended))
-                {
-                    reset.Add(worker);
-                }
+                var change = worker.Update(layer, _scene, _suspended);
+                if (change is { } sourceReset)
+                    reset.Add(sourceReset);
                 if (layer.Acquisition.SourceKind == RasterSourceKind.Custom &&
-                    (added || worker.WasSourceChanged))
+                    (added || change.HasValue))
                 {
                     MapControlEventSource.Log.CustomTileLayerConfigured(
                         added,
@@ -435,11 +434,15 @@ internal sealed class RasterTileManager : IDisposable
                 MapControlEventSource.Log.CustomTileLayerRemoved();
             }
         }
-        foreach (LayerWorker worker in reset)
+        // SceneChanged enters the manager while holding RenderLock. Never take
+        // RenderLock under either the manager lock or a worker lock.
+        foreach (var change in reset)
         {
-            if (!worker.RetainsRefreshTiles)
-                _renderer.RemoveRasterTileSource(worker.RuntimeId);
-            worker.QueueCurrentScene();
+            if (change.Retain)
+                _renderer.RefreshRasterTileSource(change.Worker.RuntimeId, change.Generation, change.Restyle);
+            else
+                _renderer.RemoveRasterTileSource(change.Worker.RuntimeId);
+            change.Worker.CompleteSourceReset();
         }
         if (!hasAzureSource)
         {
@@ -593,6 +596,8 @@ internal sealed class RasterTileManager : IDisposable
         }
     }
 
+    private readonly record struct SourceReset(LayerWorker Worker, long Generation, bool Retain, bool Restyle);
+
     /// <summary>
     /// Owns the serialized scheduling loop, cancellation sources, generation state,
     /// attempted-tile set, and attribution cache for one immutable raster source snapshot.
@@ -638,6 +643,7 @@ internal sealed class RasterTileManager : IDisposable
         private int _activeSourceZoom = -1;
         private bool _authenticationFailureReported;
         private bool _activationRequired = true;
+        private bool _resetPending;
         private bool _pending;
         private bool _suspended = true;
         private bool _disposed;
@@ -669,8 +675,6 @@ internal sealed class RasterTileManager : IDisposable
 
         internal RasterSourceKind SourceKind { get; private set; }
 
-        internal bool WasSourceChanged { get; private set; }
-
         internal bool IsProcessing
         {
             get
@@ -691,7 +695,7 @@ internal sealed class RasterTileManager : IDisposable
                     return _suspended ||
                         _scene is null ||
                         !ShouldAcquire(_layer, _scene.Zoom) ||
-                        (!_pending &&
+                        (!_resetPending && !_pending &&
                             _waveCancellations.Count == 0 &&
                             _attemptedSceneVersion == _sceneVersion);
                 }
@@ -702,16 +706,17 @@ internal sealed class RasterTileManager : IDisposable
         /// Replaces worker snapshot state, canceling and regenerating work when source
         /// configuration changes.
         /// </summary>
-        /// <returns><see langword="true"/> when the pixel-producing source key changed.</returns>
-        internal bool Update(TileLayerSnapshot layer, MapScene? scene, bool suspended)
+        /// <returns>The renderer transition to apply after releasing scheduler locks.</returns>
+        internal SourceReset? Update(TileLayerSnapshot layer, MapScene? scene, bool suspended)
         {
             lock (_sync)
             {
                 bool sourceChanged = !Equals(_sourceKey, layer.SourceKey);
-                WasSourceChanged = sourceChanged;
-                RetainsRefreshTiles = sourceChanged &&
+                bool restyle = sourceChanged && layer.Acquisition.VectorDataKey is { } dataKey &&
+                    Equals(dataKey, _layer.Acquisition.VectorDataKey);
+                bool retain = restyle || (sourceChanged &&
                     layer.Acquisition.RefreshIdentity is { } refreshIdentity &&
-                    Equals(refreshIdentity, _layer.Acquisition.RefreshIdentity);
+                    Equals(refreshIdentity, _layer.Acquisition.RefreshIdentity));
                 _layer = layer;
                 _scene = scene;
                 _suspended = suspended;
@@ -725,37 +730,34 @@ internal sealed class RasterTileManager : IDisposable
                     _sourceKey = layer.SourceKey;
                     _generation++;
                     _authenticationFailureReported = false;
-                    _activeSourceZoom = -1;
-                    _activationRequired = !RetainsRefreshTiles;
-                    if (RetainsRefreshTiles)
-                        _renderer.RefreshRasterTileSource(RuntimeId, _generation);
+                    if (!restyle)
+                        _activeSourceZoom = -1;
+                    _activationRequired = !retain;
+                    _resetPending = true;
                     _attempted.Clear();
                     _attributionCache.Clear();
                     CancelWaveLocked("SourceChanged");
                     CancelAttributionLocked();
+                    return new SourceReset(this, _generation, retain, restyle);
                 }
-                else if (!ShouldAcquire(layer, scene?.Zoom ?? 0))
+                if (!ShouldAcquire(layer, scene?.Zoom ?? 0))
                 {
                     CancelWaveLocked("LayerNotEligible");
                     CancelAttributionLocked();
                 }
-                if (!sourceChanged)
-                {
-                    QueueLocked();
-                }
-                return sourceChanged;
+                QueueLocked();
+                return null;
             }
         }
 
-        internal bool RetainsRefreshTiles { get; private set; }
-
         /// <summary>
-        /// Queues eligible work for the currently retained scene.
+        /// Resumes work with the latest scene, including changes received during the reset.
         /// </summary>
-        internal void QueueCurrentScene()
+        internal void CompleteSourceReset()
         {
             lock (_sync)
             {
+                _resetPending = false;
                 QueueLocked();
             }
         }
@@ -1114,7 +1116,7 @@ internal sealed class RasterTileManager : IDisposable
                 {
                     bool pending = _pending;
                     _pending = false;
-                    if (!pending || _suspended || _scene is null ||
+                    if (!pending || _resetPending || _suspended || _scene is null ||
                         !ShouldAcquire(_layer, _scene.Zoom))
                     {
                         continue;
@@ -1304,6 +1306,27 @@ internal sealed class RasterTileManager : IDisposable
             }
         }
 
+        private async Task<DecodedVectorTile> AcquireVectorTileAsync(
+            RasterTileAcquisitionSession acquisition, TileId id, long generation, CancellationToken token)
+        {
+            if (acquisition.VectorDataKey is not null &&
+                _renderer.HasVectorStyleRefresh(new(RuntimeId, id), generation))
+            {
+                var assets = await acquisition.GetVectorStyleAsync(token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                var features = _renderer.GetRetainedVectorFeatures(
+                    new(RuntimeId, id), generation, assets, acquisition.TelemetryStyle);
+                if (features is not null)
+                {
+                    long started = Stopwatch.GetTimestamp();
+                    var textures = await assets.PrepareTexturesAsync(features, id.Zoom, token).ConfigureAwait(false);
+                    return new(id, features, assets, textures, null, 0,
+                        Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                }
+            }
+            return await acquisition.GetVectorTileAsync(id, token).ConfigureAwait(false);
+        }
+
         /// <summary>
         /// Acquires one tile through the shared network semaphore and transfers valid decoded
         /// pixels to the renderer's generation-checked upload queue.
@@ -1338,9 +1361,8 @@ internal sealed class RasterTileManager : IDisposable
                 if (acquisition.RenderKind is
                     LayerRenderKind.VectorPoints or LayerRenderKind.HybridTiles)
                 {
-                    DecodedVectorTile decoded = await acquisition
-                        .GetVectorTileAsync(id, cancellationToken)
-                        .ConfigureAwait(false);
+                    DecodedVectorTile decoded = await AcquireVectorTileAsync(
+                        acquisition, id, generation, cancellationToken).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
                     downloadMilliseconds = decoded.DownloadMilliseconds;
                     decodeMilliseconds = decoded.DecodeMilliseconds;

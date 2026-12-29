@@ -10,11 +10,12 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using WinUIEx.Maps;
-using static MapSample.Providers.VectorStyleBuilder;
+using WinUIEx.Maps.Extras;
+using static WinUIEx.Maps.Extras.VectorStyleBuilder;
 
 namespace MapSample.Providers;
 
-internal sealed record UsgsProduct(string Path, string Name, Uri Uri, TileLayerBounds Bounds);
+internal sealed record UsgsProduct(string Path, string Name, Uri? Uri, TileLayerBounds Bounds);
 
 internal sealed record UsgsTopo(double West, double South, double East, double North)
 {
@@ -23,13 +24,16 @@ internal sealed record UsgsTopo(double West, double South, double East, double N
     private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false });
     private static readonly SemaphoreSlim CacheLock = new(1);
 
+    internal static Task DeleteAsync(ImmutableArray<UsgsProduct> products) =>
+        SavedDownload.DeleteAsync(CacheLock, products.Select(p => p.Path).ToArray());
+
     private static readonly ImmutableArray<GeoPackageTable> Layers =
     [
         new("Elev_Contour", MinZoom: 12, FilterBelowZoom: 15, "FCode", [10102, 10105],
             ["FCode", "ContourElevation", "ContourUnits"]),
-        new("NHDFlowline", LineAttributes: ["GNIS_Name"]),
+        new("NHDFlowline", Attributes: ["GNIS_Name"]),
         new("Trans_RoadSegment", MinZoom: 10, FilterBelowZoom: 12, "tnmfrc", [1, 2, 3], ["tnmfrc", "name"]),
-        new("Trans_TrailSegment", MinZoom: 13, LineAttributes: ["name"]),
+        new("Trans_TrailSegment", MinZoom: 13, Attributes: ["name"]),
     ];
 
     internal static readonly string Style = new VectorStyleBuilder()
@@ -61,6 +65,70 @@ internal sealed record UsgsTopo(double West, double South, double East, double N
 
     internal bool FitsGrid => (Math.Ceiling(East * 8) - Math.Floor(West * 8)) *
         (Math.Ceiling(North * 8) - Math.Floor(South * 8)) <= MaximumPackages;
+
+    internal bool Intersects(TileLayerBounds bounds) =>
+        West < bounds.East && East > bounds.West && South < bounds.North && North > bounds.South;
+
+    internal bool IsCoveredBy(ImmutableArray<UsgsProduct> products)
+    {
+        // A USGS 7.5-minute quadrangle spans one eighth of a degree.
+        for (double x = Math.Floor(West * 8); x < East * 8; x++)
+        for (double y = Math.Floor(South * 8); y < North * 8; y++)
+        {
+            double longitude = (x + 0.5) / 8, latitude = (y + 0.5) / 8;
+            if (!products.Any(p => p.Bounds.West <= longitude && p.Bounds.East >= longitude &&
+                p.Bounds.South <= latitude && p.Bounds.North >= latitude))
+                return false;
+        }
+        return true;
+    }
+
+    private static string Title(string name) =>
+        name.Replace("VECTOR_", "").Replace("_7_5_Min_GPKG", "").Replace('_', ' ');
+
+    internal static async Task<ImmutableArray<UsgsProduct>> ReadCacheAsync(string folder, CancellationToken token)
+    {
+        await CacheLock.WaitAsync(token);
+        try
+        {
+            if (!Directory.Exists(folder))
+                return [];
+
+            var products = ImmutableArray.CreateBuilder<UsgsProduct>();
+            foreach (string path in Directory.EnumerateFiles(folder, "*.gpkg"))
+            {
+                token.ThrowIfCancellationRequested();
+                // Administrative layers can span an entire state. Only use the displayed tables.
+                using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+                {
+                    DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false,
+                }.ToString());
+                db.Open();
+                using var command = db.CreateCommand();
+                command.CommandText = """
+                    SELECT min(min_x), min(min_y), max(max_x), max(max_y)
+                    FROM gpkg_contents
+                    WHERE data_type = 'features' AND srs_id IN (4269, 4326)
+                      AND table_name IN ('Elev_Contour', 'NHDFlowline', 'Trans_RoadSegment', 'Trans_TrailSegment')
+                    HAVING min(min_x) < max(max_x) AND min(min_y) < max(max_y)
+                       AND min(min_x) >= -180 AND max(max_x) <= 180
+                       AND min(min_y) >= -85.05112878 AND max(max_y) <= 85.05112878
+                    """;
+                using var reader = command.ExecuteReader();
+                if (reader.Read())
+                {
+                    var bounds = new TileLayerBounds(reader.GetDouble(0), reader.GetDouble(1),
+                        reader.GetDouble(2), reader.GetDouble(3));
+                    products.Add(new(path, Title(Path.GetFileNameWithoutExtension(path)), null, bounds));
+                }
+            }
+            return products.ToImmutable();
+        }
+        finally
+        {
+            CacheLock.Release();
+        }
+    }
 
     internal async Task<ImmutableArray<UsgsProduct>> PreviewAsync(string folder, CancellationToken token)
     {
@@ -97,8 +165,8 @@ internal sealed record UsgsTopo(double West, double South, double East, double N
             {
                 var bounds = new TileLayerBounds(Edge("minX"), Edge("minY"), Edge("maxX"), Edge("maxY"));
                 string name = Path.GetFileNameWithoutExtension(uri.AbsolutePath);
-                string title = name.Replace("VECTOR_", "").Replace("_7_5_Min_GPKG", "").Replace('_', ' ');
-                products.Add(new(Path.Combine(folder, name + ".gpkg"), title, uri, bounds));
+                string path = Path.Combine(folder, name + ".gpkg");
+                products.Add(new(path, Title(name), File.Exists(path) ? null : uri, bounds));
             }
             catch (ArgumentOutOfRangeException ex)
             {
@@ -108,11 +176,11 @@ internal sealed record UsgsTopo(double West, double South, double East, double N
         return products.MoveToImmutable();
     }
 
-    internal static async Task<ImmutableArray<GeoPackage>> LoadAsync(
-        ImmutableArray<UsgsProduct> products, ImmutableArray<GeoPackage> active,
+    internal static async Task<ImmutableArray<GeoPackageSource>> LoadAsync(
+        ImmutableArray<UsgsProduct> products, ImmutableArray<GeoPackageSource> active,
         IProgress<string> progress, CancellationToken token)
     {
-        var packages = ImmutableArray.CreateBuilder<GeoPackage>(products.Length);
+        var packages = ImmutableArray.CreateBuilder<GeoPackageSource>(products.Length);
         var pinned = products.Select(p => p.Path).Concat(active.Select(p => p.Path))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         await CacheLock.WaitAsync(token);
@@ -124,6 +192,8 @@ internal sealed record UsgsTopo(double West, double South, double East, double N
                 string label = $"{product.Name} ({packages.Count + 1} of {products.Length})";
                 if (File.Exists(product.Path))
                     File.SetLastWriteTimeUtc(product.Path, DateTime.UtcNow);
+                else if (product.Uri is null)
+                    throw new FileNotFoundException("The saved quadrangle is no longer available. Download this area again.");
                 else
                 {
                     progress.Report($"Downloading {label}…");
@@ -133,7 +203,7 @@ internal sealed record UsgsTopo(double West, double South, double East, double N
                 progress.Report($"Checking {label}…");
                 try
                 {
-                    packages.Add(GeoPackage.Open(product.Path, product.Bounds, Layers, token));
+                    packages.Add(GeoPackageSource.Open(product.Path, product.Bounds, Layers, token: token));
                 }
                 catch (SqliteException ex) when (ex.SqliteErrorCode is 11 or 26 &&
                     !active.Any(p => p.Path == product.Path))

@@ -131,6 +131,21 @@ public sealed class VectorTileDecoderTests
     }
 
     [TestMethod]
+    public void FootprintTriangulationPreservesConvexAndConcaveAreas()
+    {
+        // The second footprint's a-c diagonal is outside its interior.
+        byte[] tile = Tile(Layer("land", 100, [], [], Feature([], 3, PolygonGeometry(
+            [(0, 0), (40, 0), (40, 40), (0, 40)],
+            [(50, 0), (60, 30), (90, 40), (50, 40)]))));
+        var decoded = VectorTileDecoder.Decode(tile);
+        var polygons = Assert.ContainsSingle(decoded.Features).Polygons;
+        Assert.HasCount(2, polygons);
+        Assert.AreEqual(0.16, TriangleArea(polygons[0].FillTriangles), 0.000001);
+        Assert.AreEqual(0.04, TriangleArea(polygons[1].FillTriangles), 0.000001);
+        Assert.AreEqual(4, decoded.PolygonTriangleCount);
+    }
+
+    [TestMethod]
     public void DecoderPreservesMultiplePolygons()
     {
         byte[] tile = Tile(Layer(

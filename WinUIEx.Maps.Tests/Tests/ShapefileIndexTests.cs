@@ -1,4 +1,4 @@
-using MapSample.Providers;
+using WinUIEx.Maps.Extras;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using WinUIEx.Maps.Rendering;
 using static System.Buffers.Binary.BinaryPrimitives;
@@ -51,7 +51,11 @@ public sealed class ShapefileIndexTests
             "  1First  2Other"u8.CopyTo(dbf.AsSpan(97));
             File.WriteAllBytes(FileName("dbf"), dbf);
 
-            var source = new ShapefileSource(FileName("shp"), "CLASS", default);
+            var roads = new ShapefileSource(FileName("shp"), "CLASS");
+            IVectorFeatureSource provider = roads;
+            CollectionAssert.AreEqual(new[] { "1", "2" }, provider.GetUniqueValues("roads", "CLASS").Values.ToArray());
+            Assert.AreEqual("Other", Assert.ContainsSingle(provider.GetUniqueValues("roads", "NAME", "First").Values));
+            var source = new VectorFeatureMosaic([roads]);
             var session = new HandlerTileAcquisitionSession(source.ReadTile,
                 """{"version":8,"layers":[{"id":"road","type":"line","source-layer":"roads","paint":{"line-width":2}}]}""",
                 TileLayerBounds.World, 256, 0, 18, source.ReadFeatures);
@@ -65,12 +69,32 @@ public sealed class ShapefileIndexTests
             Assert.AreEqual("Other", full.Attributes["NAME"]);
             Assert.AreEqual(2L, full.Attributes["CLASS"]);
             Assert.AreEqual(-11d, Assert.ContainsSingle(((MapPolylineGeometry)full.Geometry!).Paths).Positions[0].Longitude);
+
+            // The same layer name and ordinal in a second file must resolve to its own DBF row.
+            var adjacent = folder.CreateSubdirectory("adjacent");
+            foreach (var file in folder.GetFiles())
+                file.CopyTo(Path.Combine(adjacent.FullName, file.Name));
+            "South"u8.CopyTo(dbf.AsSpan(108));
+            File.WriteAllBytes(Path.Combine(adjacent.FullName, "roads.dbf"), dbf);
+            var mosaic = new VectorFeatureMosaic([
+                new ShapefileSource(FileName("shp"), "CLASS"),
+                new ShapefileSource(Path.Combine(adjacent.FullName, "roads.shp"), "CLASS")
+            ]);
+            var combined = new HandlerTileAcquisitionSession(mosaic.ReadTile,
+                """{"version":8,"layers":[{"id":"road","type":"line","source-layer":"roads","paint":{"line-width":2}}]}""",
+                TileLayerBounds.World, 256, 0, 18, mosaic.ReadFeatures);
+            var result = await combined.GetVectorTileAsync(default, default);
+            var names = new List<string>();
+            foreach (var feature in result.Features.Features.Where(f => f.Properties[0].Value.StringValue == "2"))
+            {
+                var record = await new MapIdentifyResult(null!, null, feature).GetFeatureAsync();
+                names.Add((string)record!.Attributes["NAME"]!);
+            }
+            CollectionAssert.AreEquivalent(new[] { "Other", "South" }, names);
         }
         finally
         {
-            foreach (var file in folder.GetFiles())
-                file.Delete();
-            folder.Delete();
+            folder.Delete(recursive: true);
         }
     }
 

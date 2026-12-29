@@ -29,6 +29,8 @@ public sealed class TileLayerTests
         Assert.AreEqual(typeof(Func<TileRequest, CancellationToken, ValueTask>), factory.ReturnType);
         var query = type.GetMethod("CreateFeatureRequestHandler", BindingFlags.NonPublic | BindingFlags.Instance)!;
         Assert.IsTrue(query.IsFamily && query.IsVirtual && !query.IsAbstract);
+        var notify = type.GetMethod("NotifyStyleChanged", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        Assert.IsTrue(notify.IsFamily && notify.IsVirtual && !notify.IsAbstract);
         Assert.AreEqual(typeof(Func<FeatureRequest, CancellationToken, ValueTask>), query.ReturnType);
         Assert.IsNull(typeof(MapIdentifyResult).GetProperty("CanQueryFeature"));
         Assert.IsNull(typeof(MapIdentifyResult).GetMethod("QueryFeatureAsync"));
@@ -37,6 +39,33 @@ public sealed class TileLayerTests
         Assert.IsFalse(getFeature.IsStatic);
         Assert.IsTrue(getFeature.GetParameters()[0].IsOptional);
         Assert.AreEqual(typeof(ValueTask<MapFeature>), getFeature.ReturnType);
+    }
+
+    [TestMethod]
+    public void PaintDiffPreservesOpacityAndLeavesUnchangedRulesAlone()
+    {
+        const string original = """
+            {"version":8,"layers":[
+                {"type":"fill","paint":{"fill-color":"#ff0000"}},
+                {"type":"fill","paint":{"fill-color":"#ff0000","fill-outline-color":"#000000"}},
+                {"type":"line","paint":{"line-color":"#ff0000","line-width":2}}]}
+            """;
+        var paint = VectorStyleState.Reconcile(original, original.Replace("#ff0000", "#0000ff"));
+        Assert.IsNotNull(paint);
+        System.Numerics.Vector4 red = new(.25f, 0, 0, .25f), blue = new(0, 0, .25f, .25f);
+        Assert.AreEqual(blue, paint.Resolve(0, false, red));
+        Assert.AreEqual(blue, paint.Resolve(0, true, red));
+        Assert.AreEqual(red, paint.Resolve(1, true, red));
+        Assert.AreEqual(blue, paint.Resolve(2, false, red));
+        Assert.AreEqual(red, paint.Resolve(3, false, red));
+        var restored = VectorStyleState.Reconcile(original, original, paint);
+        Assert.IsNotNull(restored);
+        Assert.AreEqual(red, restored.Resolve(2, false, blue));
+        Assert.AreEqual(blue, paint.Resolve(2, false, red));
+        Assert.AreSame(restored, VectorStyleState.Reconcile(original, original + " ", restored));
+        Assert.IsNull(VectorStyleState.Reconcile(original, original.Replace("#ff0000", "#0000ff80")));
+        Assert.IsNull(VectorStyleState.Reconcile(original, original.Replace("width\":2", "width\":3")));
+        Assert.IsNull(VectorStyleState.Reconcile(original, original.Replace("\"#ff0000\"", """["get","color"]""")));
     }
 
     [TestMethod]
@@ -783,10 +812,22 @@ public sealed class TileLayerTests
         Assert.AreEqual(LayerRenderKind.VectorPoints, first.RenderKind);
         Assert.AreNotEqual(first.SourceKey, changedStyle.SourceKey);
         Assert.AreNotEqual(first.SourceKey, changedHeader.SourceKey);
+        Assert.AreEqual(first.VectorDataKey, changedStyle.VectorDataKey);
+        Assert.AreNotEqual(first.VectorDataKey, changedHeader.VectorDataKey);
         Assert.DoesNotContain(
             "https://",
             first.SourceKey.ToString()!,
             StringComparison.OrdinalIgnoreCase);
+    }
+
+    [TestMethod]
+    public void AzureVectorStylesDoNotShareDecodedTiles()
+    {
+        var light = new AzureTileAcquisitionSession(MapStyle.GrayscaleLight, "test", "en");
+        var dark = new AzureTileAcquisitionSession(MapStyle.GrayscaleDark, "test", "en");
+        Assert.AreNotEqual(light.SourceKey, dark.SourceKey);
+        Assert.IsNull(light.VectorDataKey);
+        Assert.IsNull(dark.VectorDataKey);
     }
 
     [TestMethod]

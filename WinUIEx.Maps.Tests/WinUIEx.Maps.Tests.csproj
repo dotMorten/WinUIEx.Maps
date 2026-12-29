@@ -64,6 +64,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\WinUIEx.Maps\WinUIEx.Maps.csproj" Condition="'$(MapsPackageVersion)' == ''" />
+    <ProjectReference Include="..\Samples\WinUIEx.Maps.Extras\WinUIEx.Maps.Extras.csproj" />
     <PackageReference Include="WinUIEx.Maps" Version="[$(MapsPackageVersion)]" Condition="'$(MapsPackageVersion)' != ''" />
   </ItemGroup>
 
@@ -74,12 +75,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\Samples\MapSample\Providers\ShapefileIndex.cs" Link="MapSample\Providers\ShapefileIndex.cs" />
-    <Compile Include="..\Samples\MapSample\Providers\ShapefileGeometry.cs" Link="MapSample\Providers\ShapefileGeometry.cs" />
-    <Compile Include="..\Samples\MapSample\Providers\ShapefileTileLayer.cs" Link="MapSample\Providers\ShapefileTileLayer.cs" />
-    <Compile Include="..\Samples\MapSample\Providers\FeatureGeometryWriter.cs" Link="MapSample\Providers\FeatureGeometryWriter.cs" />
-    <Compile Include="..\Samples\MapSample\Providers\GeoPackageTileLayer.cs" Link="MapSample\Providers\GeoPackageTileLayer.cs" />
-    <Compile Include="..\Samples\MapSample\Providers\GeoPackageRasterSource.cs" Link="MapSample\Providers\GeoPackageRasterSource.cs" />
     <Compile Include="..\Samples\WindowsMapsSample\Models\*.cs" Link="WindowsMapsSample\Models\%(Filename)%(Extension)" />
     <Content Include="..\Samples\WindowsMapsSample\Assets\**\*.svg" Link="Assets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\Samples\WindowsMapsSample\Services\*.cs" Link="WindowsMapsSample\Services\%(Filename)%(Extension)" />

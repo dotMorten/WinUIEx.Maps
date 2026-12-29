@@ -7,7 +7,7 @@ using Windows.Devices.Geolocation;
 using WinUIEx.Maps;
 using static System.Buffers.Binary.BinaryPrimitives;
 
-namespace MapSample.Providers;
+namespace WinUIEx.Maps.Extras;
 
 internal static class ShapefileGeometry
 {
@@ -36,7 +36,7 @@ internal static class ShapefileGeometry
                 file.ReadExactly(header[..8]);
                 point.Altitude = ReadDoubleLittleEndian(header);
             }
-            builder.AddPoint(layer, point);
+            builder.AddPoint(layer, point, attributes);
             return;
         }
         bool multiPoint = type is 8 or 18 or 28;
@@ -74,7 +74,7 @@ internal static class ShapefileGeometry
             if (multiPoint)
             {
                 for (int i = 0; i < points; i++)
-                    builder.AddPoint(layer, Position(xy, z, i));
+                    builder.AddPoint(layer, Position(xy, z, i), attributes);
                 return;
             }
             var positions = ArrayPool<BasicGeoposition>.Shared.Rent(points);
@@ -100,7 +100,7 @@ internal static class ShapefileGeometry
                     start = end;
                 }
                 if (rings is not null)
-                    AddPolygons(builder, layer, rings, token);
+                    AddPolygons(builder, layer, rings, attributes, token);
             }
             finally
             {
@@ -119,7 +119,8 @@ internal static class ShapefileGeometry
 
     // Esri exterior rings are clockwise. Parts need not be ordered, and islands
     // inside holes can themselves contain holes. Choose the smallest enclosing shell.
-    private static void AddPolygons(FeatureGeometryWriter builder, string layer, List<Ring> rings, CancellationToken token)
+    private static void AddPolygons(FeatureGeometryWriter builder, string layer, List<Ring> rings,
+        ReadOnlySpan<KeyValuePair<string, string>> attributes, CancellationToken token)
     {
         List<Ring> shells = rings.FindAll(r => r.Area < 0);
         shells.Sort((a, b) => b.Area.CompareTo(a.Area));
@@ -144,9 +145,9 @@ internal static class ShapefileGeometry
         foreach (var shell in shells)
         {
             if (shell.Holes is null)
-                builder.AddPolygon(layer, [shell.Points]);
+                builder.AddPolygon(layer, [shell.Points], attributes);
             else
-                builder.AddPolygon(layer, [shell.Points, .. shell.Holes]);
+                builder.AddPolygon(layer, [shell.Points, .. shell.Holes], attributes);
         }
     }
 

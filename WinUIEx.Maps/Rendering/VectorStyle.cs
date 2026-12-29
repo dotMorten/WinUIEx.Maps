@@ -274,7 +274,7 @@ internal sealed partial class VectorStyleAssets
         new(
             mapStyle,
             VectorStyle.Parse(styleJson, mapStyle == MapStyle.RoadShadedRelief,
-                mapStyle == MapStyle.Road),
+                mapStyle == MapStyle.Road, retainDocument: true),
             new VectorSpriteAtlas(
                 AzureTileAcquisitionSession.GetAzureStyleName(mapStyle),
                 VectorSpriteAtlas.ParseIndex(spriteJson),
@@ -291,7 +291,7 @@ internal sealed partial class VectorStyleAssets
     internal double GetStyleZoom(double displayZoom) => displayZoom + _displayZoomOffset;
     internal bool HasTextLayers => _style.TextLayers.Length != 0;
 
-    internal bool CanReuseSymbols(double previousZoom, double zoom)
+    internal bool CanReuseSymbols(double previousZoom, double zoom, VectorStyleState? paint = null)
     {
         previousZoom = GetStyleZoom(previousZoom);
         zoom = GetStyleZoom(zoom);
@@ -308,7 +308,7 @@ internal sealed partial class VectorStyleAssets
         }
         foreach (VectorIconStyleLayer layer in _style.IconLayers)
         {
-            if (!layer.CanReuseZoom(previousZoom, zoom))
+            if (!(paint?.Resolve(layer) ?? layer).CanReuseZoom(previousZoom, zoom))
             {
                 return false;
             }
@@ -321,7 +321,7 @@ internal sealed partial class VectorStyleAssets
             }
         }
         foreach (var layer in _style.CircleLayers)
-            if (!layer.CanReuseZoom(previousZoom, zoom))
+            if (!(paint?.Resolve(layer) ?? layer).CanReuseZoom(previousZoom, zoom))
                 return false;
         return true;
     }
@@ -437,7 +437,9 @@ internal sealed partial class VectorStyleAssets
         VectorTileFeatureCollection features,
         double zoom,
         double textScaleFactor = 1,
-        TextResolutionCache? textCache = null)
+        TextResolutionCache? textCache = null,
+        VectorStyleState? paint = null,
+        VectorGeometryMembership? membership = null)
     {
         zoom = GetStyleZoom(zoom);
         if (_mapStyle == MapStyle.BlankAccessible)
@@ -454,7 +456,8 @@ internal sealed partial class VectorStyleAssets
             createTextures: false,
             textures: null,
             symbols,
-            CancellationToken.None);
+            CancellationToken.None,
+            paint);
         ResolveLinePatterns(
             features,
             zoom,
@@ -462,7 +465,8 @@ internal sealed partial class VectorStyleAssets
             textures: null,
             symbols,
             CancellationToken.None,
-            ref counts);
+            ref counts,
+            membership: membership);
         int iconCount = symbols.Count;
         ResolveText(
             features,
@@ -807,6 +811,12 @@ internal sealed partial class VectorStyleAssets
                     }
                     continue;
                 }
+                if (paint is not null && layer.HasUniformPaint)
+                {
+                    foreach (var path in feature.EnumerateLinePaths())
+                        lines.Add(new VectorTileStyledLine(paint, path.Points, path.IsClosed));
+                    continue;
+                }
                 if (!layer.TryEvaluatePattern(
                         context,
                         out string? patternName,
@@ -850,7 +860,7 @@ internal sealed partial class VectorStyleAssets
         foreach (VectorFillStyleLayer layer in _style.FillLayers)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (layer.EvaluateVisibility(zoom) !=
+            if (!layer.HasPattern || layer.EvaluateVisibility(zoom) !=
                 VectorStyleVisibilityResult.Visible)
             {
                 continue;
@@ -916,11 +926,14 @@ internal sealed partial class VectorStyleAssets
         VectorStyleResultBuilder<VectorTileSymbol>? symbols,
         CancellationToken cancellationToken,
         ref VectorStyleResolutionCounts counts,
-        bool collectCounts = true)
+        bool collectCounts = true,
+        VectorGeometryMembership? membership = null)
     {
         foreach (VectorLineStyleLayer layer in _style.LineLayers)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (!collectCounts && !layer.HasPattern)
+                continue;
             VectorStyleVisibilityResult visibility = layer.EvaluateVisibility(zoom);
             if (visibility != VectorStyleVisibilityResult.Visible)
             {
@@ -931,15 +944,28 @@ internal sealed partial class VectorStyleAssets
                 }
                 continue;
             }
-            foreach (VectorTileFeature feature in features.GetSourceLayer(layer.SourceLayer))
+            var sourceFeatures = features.GetSourceLayer(layer.SourceLayer);
+            var filters = membership?.GetFilters(layer, layer.FilterDependsOnZoom,
+                sourceFeatures, zoom, false, layer.EvaluateFilter);
+            // Unpatterned lines contribute only filter diagnostics here. Reuse the
+            // ground pass decisions rather than reevaluating every street per label zoom.
+            if (!layer.HasPattern && filters is not null)
+            {
+                foreach (var result in filters)
+                    if (result == VectorStyleFilterResult.EvaluationFailure)
+                        counts.EvaluationFailureCount++;
+                continue;
+            }
+            for (int i = 0; i < sourceFeatures.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var feature = sourceFeatures[i];
                 if (!feature.HasLinePaths)
                 {
                     continue;
                 }
                 VectorStyleEvaluationContext context = new(feature, zoom);
-                VectorStyleFilterResult filter = layer.EvaluateFilter(context);
+                VectorStyleFilterResult filter = filters is null ? layer.EvaluateFilter(context) : filters[i];
                 if (filter != VectorStyleFilterResult.Match)
                 {
                     if (collectCounts &&
@@ -1169,6 +1195,9 @@ internal sealed partial class VectorStyleAssets
     internal AzureRasterStyle? RoadDetails => _style.RoadDetails;
 
     internal string AzureBaseTileParameters => _style.AzureBaseTileParameters;
+
+    internal VectorStyleState? ReconcileGround(VectorStyleAssets previous, VectorStyleState? current) =>
+        VectorStyleState.ReconcileGround(previous._style.Document, _style.Document, current);
 
     internal AzureRasterStyle? Relief =>
         _mapStyle == MapStyle.RoadShadedRelief ? _style.Relief : null;
@@ -1646,11 +1675,13 @@ internal sealed partial class VectorStyleAssets
         bool createTextures,
         Dictionary<long, VectorSpriteTextureData>? textures,
         VectorStyleResultBuilder<VectorTileSymbol>? symbols,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        VectorStyleState? styleState = null)
     {
         VectorStyleResolutionCounts counts = default;
-        foreach (VectorIconStyleLayer layer in _style.IconLayers)
+        foreach (VectorIconStyleLayer original in _style.IconLayers)
         {
+            var layer = styleState?.Resolve(original) ?? original;
             cancellationToken.ThrowIfCancellationRequested();
             VectorStyleVisibilityResult visibility =
                 layer.EvaluateVisibility(zoom);
@@ -1831,7 +1862,7 @@ internal sealed partial class VectorStyleAssets
             }
         }
         if (symbols is not null)
-            ResolveCircles(features, zoom, symbols, ref counts, cancellationToken);
+            ResolveCircles(features, zoom, symbols, ref counts, cancellationToken, styleState);
         return counts;
     }
 
@@ -1932,6 +1963,8 @@ internal sealed partial class VectorStyle
 
     internal string AzureBaseTileParameters { get; private init; } = string.Empty;
 
+    internal JsonElement Document { get; private init; }
+
     internal int LayerCount =>
         IconLayers.Length + TextLayers.Length + LineLayers.Length +
         FillLayers.Length + BackgroundLayers.Length + (Relief is null ? 0 : 1) +
@@ -1947,21 +1980,22 @@ internal sealed partial class VectorStyle
             : _unsupportedLayerCounts[(int)result];
 
     internal static VectorStyle Parse(ReadOnlyMemory<byte> json,
-        bool supportsAzureRelief = false, bool supportsAzureRoadDetails = false)
+        bool supportsAzureRelief = false, bool supportsAzureRoadDetails = false, bool retainDocument = false)
     {
-        return Parse(json, azureBaseSourceOnly: true, supportsAzureRelief, supportsAzureRoadDetails);
+        return Parse(json, azureBaseSourceOnly: true, supportsAzureRelief, supportsAzureRoadDetails, retainDocument);
     }
 
-    internal static VectorStyle ParseCustom(ReadOnlyMemory<byte> json)
+    internal static VectorStyle ParseCustom(ReadOnlyMemory<byte> json, bool retainDocument = false)
     {
-        return Parse(json, azureBaseSourceOnly: false);
+        return Parse(json, azureBaseSourceOnly: false, retainDocument: retainDocument);
     }
 
     private static VectorStyle Parse(
         ReadOnlyMemory<byte> json,
         bool azureBaseSourceOnly,
         bool supportsAzureRelief = false,
-        bool supportsAzureRoadDetails = false)
+        bool supportsAzureRoadDetails = false,
+        bool retainDocument = false)
     {
         using JsonDocument document = JsonDocument.Parse(
             json,
@@ -2193,6 +2227,7 @@ internal sealed partial class VectorStyle
             parsedCircles.ToArray())
         {
             Relief = relief,
+            Document = retainDocument ? root.Clone() : default,
             RoadDetails = roadDetails,
             ExtrusionLight = parsedExtrusions is null ? null : ParseExtrusionLight(root),
             AzureBaseTileParameters = azureBaseSourceOnly ? GetAzureBaseTileParameters(root) : string.Empty,
@@ -2263,7 +2298,7 @@ internal sealed partial class VectorStyle
         ];
     }
 
-    private static VectorStyleLayerParseResult TryParseLayer(
+    internal static VectorStyleLayerParseResult TryParseLayer(
         JsonElement layer,
         JsonElement layout,
         IReadOnlySet<string>? baseVectorSources,
@@ -3647,6 +3682,7 @@ internal sealed class VectorFillStyleLayer(
     VectorStyleExpression fillTranslateAnchor,
     VectorStyleExpression fillAntialias)
 {
+    internal bool HasPattern { get; } = !fillPattern.IsNullLiteral;
     internal bool FilterDependsOnZoom { get; } = filter.DependsOnZoom;
 
     private readonly VectorStyleExpression[] _zoomExpressions = VectorStyleExpression.GetZoomDependencies(
@@ -3849,6 +3885,13 @@ internal sealed class VectorLineStyleLayer(
     VectorStyleExpression lineMiterLimit,
     ImmutableArray<VectorLineGradientStop> lineGradient)
 {
+    internal bool HasPattern { get; } = !linePattern.IsNullLiteral;
+    internal bool HasUniformPaint { get; } = linePattern.IsNullLiteral &&
+        !lineColor.DependsOnFeature && !lineOpacity.DependsOnFeature && !lineWidth.DependsOnFeature &&
+        !lineCap.DependsOnFeature && !lineJoin.DependsOnFeature && !lineDashArray.DependsOnFeature &&
+        !lineOffset.DependsOnFeature && !lineGapWidth.DependsOnFeature && !lineBlur.DependsOnFeature &&
+        !lineMiterLimit.DependsOnFeature;
+
     internal bool FilterDependsOnZoom { get; } = filter.DependsOnZoom;
 
     // Visibility/filter failures also contribute to symbol diagnostics without a pattern.

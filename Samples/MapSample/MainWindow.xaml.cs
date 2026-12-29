@@ -1,3 +1,5 @@
+using MapSample.Samples.CustomLocalData;
+using MapSample.Samples.CustomOnlineData;
 using MapSample.Samples.Interaction;
 using MapSample.Samples.Maps;
 using MapSample.Samples.Performance;
@@ -63,10 +65,11 @@ public sealed partial class MainWindow : Window
             "map-comparison" => typeof(MapComparisonPage),
             "azure-traffic" or "azure-weather" => typeof(AzureOverlaysPage),
             "openstreetmap" => typeof(OpenStreetMapPage),
-            "arcgis-vector" => typeof(CustomVectorTilesPage),
-            "usgs-topo" => typeof(UsgsTopoPage),
+            "arcgis-vector" => typeof(ArcGISVectorTilesPage),
+            "geopackage" => typeof(GeoPackagePage),
+            "mbtiles" => typeof(MBTilesPage),
             "shapefiles" => typeof(ShapefilePage),
-            "openstreetmap-vector" => typeof(OpenStreetMapVectorTilesPage),
+            "openstreetmap-vector" => typeof(OpenStreetMap3DVectorTilesPage),
             "elements" => typeof(MapElementsPage),
             "identify" => typeof(IdentifyPage),
             "camera" => typeof(CameraBindingPage),

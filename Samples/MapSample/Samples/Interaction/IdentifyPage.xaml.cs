@@ -1,4 +1,4 @@
-using MapSample.Samples.Maps;
+using MapSample.Samples.CustomOnlineData;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -26,7 +26,7 @@ public sealed partial class IdentifyPage : Page
         InitializeComponent();
         Map.Center = new Geopoint(new BasicGeoposition { Longitude = -122.33, Latitude = 47.61 });
         Map.ZoomLevel = 16;
-        Map.Layers.Add(OpenStreetMapVectorTilesPage.CreateLayer());
+        Map.Layers.Add(OpenStreetMap3DVectorTilesPage.CreateLayer());
         Unloaded += (_, _) => _pending?.Cancel();
     }
 

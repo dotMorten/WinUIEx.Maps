@@ -152,9 +152,9 @@ do not capture the layer.
 Use stable keys for the lifetime of outstanding hits; do not reuse an ordinal
 for a different record after replacing a file.
 
-The [GeoPackage provider](../Samples/MapSample/Providers/GeoPackageTileLayer.cs)
+The [GeoPackage provider](../Samples/WinUIEx.Maps.Extras/GeoPackageSource.cs)
 uses parameterized `rowid IN (...)` batches per file and table. The
-[Shapefile provider](../Samples/MapSample/Providers/ShapefileTileLayer.cs) seeks to
+[Shapefile provider](../Samples/WinUIEx.Maps.Extras/ShapefileSource.cs) seeks to
 the matching SHX and DBF records. Both bypass tile simplification and clipping.
 
 ## Keep pointer queries responsive

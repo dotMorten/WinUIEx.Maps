@@ -3,19 +3,19 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
 using System.Text.Json;
-using MapSample.Providers;
+using WinUIEx.Maps.Extras;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Devices.Geolocation;
 
-namespace MapSample.Samples.Maps;
+namespace MapSample.Samples.CustomOnlineData;
 
-public sealed partial class CustomVectorTilesPage : Page
+public sealed partial class ArcGISVectorTilesPage : Page
 {
     private ArcGISTileLayer? _layer;
     private bool _started;
 
-    public CustomVectorTilesPage()
+    public ArcGISVectorTilesPage()
     {
         InitializeComponent();
         Map.Center = new Geopoint(new BasicGeoposition

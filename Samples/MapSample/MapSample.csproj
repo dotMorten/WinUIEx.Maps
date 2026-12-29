@@ -48,6 +48,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\WinUIEx.Maps\WinUIEx.Maps.csproj" />
+    <ProjectReference Include="..\WinUIEx.Maps.Extras\WinUIEx.Maps.Extras.csproj" />
   </ItemGroup>
 
   <!--

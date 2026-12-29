@@ -8,7 +8,7 @@ using System.Linq;
 using System.Threading;
 using MapControl = WinUIEx.Maps.MapControl;
 
-namespace MapSample.Samples.Maps;
+namespace MapSample.Samples.CustomLocalData;
 
 public sealed partial class FeatureAttributesOverlay : UserControl
 {

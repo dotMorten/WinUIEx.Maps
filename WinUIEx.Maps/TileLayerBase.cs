@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using WinUIEx.Maps.Rendering;
+using WinUIEx.Maps.Rendering.Diagnostics;
 
 namespace WinUIEx.Maps;
 
@@ -9,6 +10,9 @@ public abstract class TileLayerBase : MapLayer
 {
     private readonly long _runtimeId = TileLayer.AllocateRuntimeId();
     private HandlerTileAcquisitionSession? _session;
+    private string? _sessionStyle;
+    internal VectorStyleState? StyleState { get; private set; }
+    internal long RuntimeId => _runtimeId;
     private bool _restoring;
 
     /// <summary>Gets or sets the geographic coverage of this layer.</summary>
@@ -97,6 +101,27 @@ public abstract class TileLayerBase : MapLayer
     /// substitution. No external glyph or sprite resources are fetched.</remarks>
     protected virtual string? GetStyleJson() => null;
 
+    /// <summary>Notifies the map on the UI thread that only <see cref="GetStyleJson"/> has changed.
+    /// Compatible solid color, circle paint and icon-image edits reuse tiles and ground geometry. If the data or worker
+    /// handlers also changed, call <see cref="InvalidateTiles"/> instead.</summary>
+    protected virtual void NotifyStyleChanged()
+    {
+        if (!DispatcherQueue.HasThreadAccess)
+            throw new InvalidOperationException("Change the style on the layer's UI thread.");
+        if (_session is not null && _sessionStyle is not null && GetStyleJson() is { } style &&
+            VectorStyleState.Reconcile(_sessionStyle, style, StyleState) is { } changes)
+        {
+            if (ReferenceEquals(StyleState, changes))
+                return;
+            StyleState = changes;
+            MapControlEventSource.Log.VectorStyleChanged(1, changes.ChangedColorCount);
+            NotifyChanged(BoundsProperty, styleOnly: true);
+            return;
+        }
+        MapControlEventSource.Log.VectorStyleChanged(0, 0);
+        InvalidateTiles();
+    }
+
     /// <summary>Recaptures the style and handler and invalidates cached tiles on the UI thread.</summary>
     protected void InvalidateTiles()
     {
@@ -114,6 +139,8 @@ public abstract class TileLayerBase : MapLayer
             var style = GetStyleJson();
             _session = new HandlerTileAcquisitionSession(handler, style, Bounds, TileSize, MinSourceZoom,
                 MaxSourceZoom, style is null ? null : CreateFeatureRequestHandler());
+            _sessionStyle = style;
+            StyleState = null;
         }
         return new(_runtimeId, Revision, _session, MinZoom, MaxZoom, IsVisible, Opacity, FadeDuration);
     }

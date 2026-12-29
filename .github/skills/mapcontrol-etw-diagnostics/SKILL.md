@@ -181,6 +181,8 @@ payload inspection is best in PerfView's Events view.
 | 99 | `VectorPointGlyphExpansion` | Verbose/VectorTiles+Icons | projected multi-glyph point runs, their candidate glyphs, and glyphs expanded into drawable placements after readiness and collision checks; emitted on symbol frame builds only |
 | 100 | `IdentifyQuery` | Verbose/Frames | single-hit flag, unique hit count and elapsed worker milliseconds including query-only preparation; excludes queue time, UI coordinate conversion and attribute access. No coordinates, IDs or feature data. |
 | 101 | `VectorSymbolPanReuse` | Verbose/VectorTiles+Frames | prepared batches translated by the vertex shader during a flat pan with unchanged point collision candidates; excludes stationary replays and CPU rebuilds |
+| 102 | `VectorStyleChanged` | Verbose/VectorTiles | inline style edit: acquisition reused (1) or invalidated (0), and changed ground color count including inherited fill outlines. Circle paint and icon-image edits can reuse acquisition with zero ground color changes. No style text, colors, or identifiers. Compare with geometry reuse (61) and custom tile waves (35–36). |
+| 103 | `VectorStyleRebound` | Verbose/VectorTiles+Cache | Custom vector style transition: decoded tiles retained across zoom levels and whether ground batches are compatible (1). Compare with 61 for actual GPU reuse. A tile wave also prepares new symbols for resident features and need not imply network tile requests. |
 
 ### Frame-time investigations
 

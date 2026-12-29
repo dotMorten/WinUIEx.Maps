@@ -3,7 +3,7 @@ using System;
 using Windows.Devices.Geolocation;
 using WinUIEx.Maps;
 
-namespace MapSample.Samples.Maps;
+namespace MapSample.Samples.CustomOnlineData;
 
 public sealed partial class OpenStreetMapPage : Page
 {

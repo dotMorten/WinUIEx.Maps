@@ -8,6 +8,37 @@ namespace WinUIEx.Maps.Tests;
 public sealed class VectorPendingGeometryTests
 {
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void RemoteStyleChangeReusesOnlyCompatibleGroundBuffers(bool changeWidth)
+    {
+        TileId id = new(14, 4823, 6160);
+        byte[] bytes = CreateTile();
+        var source = TestVectorTileSource.Create(id, bytes, Style, "{}", [0, 0, 0, 0], 1, 1);
+        string updated = Style.Replace("#408080", "#ff8000").Replace("#8040c0", "#00ff00");
+        if (changeWidth)
+            updated = updated.Replace("\"line-width\":2", "\"line-width\":12");
+        var next = TestVectorTileSource.Create(id, bytes, updated, "{}", [0, 0, 0, 0], 1, 1);
+        var features = VectorTileDecoder.Decode(bytes);
+        using var renderer = CreateRenderer(source, id, 512, 0);
+        using var reference = CreateRenderer(next, id, 512, 0);
+        renderer.AddVectorTileForBenchmark(new(1, id), features, source.StyleAssets);
+        reference.AddVectorTileForBenchmark(new(1, id), features, next.StyleAssets);
+        var original = renderer.CaptureOffscreenFrameForBenchmark();
+        var expected = reference.CaptureOffscreenFrameForBenchmark();
+        Assert.IsFalse(original.Pixels.Span.SequenceEqual(expected.Pixels.Span));
+
+        renderer.RefreshRasterTileSource(1, 2, restyle: true);
+        Assert.IsNull(renderer.GetRetainedVectorFeatures(new(1, id), 1, source.StyleAssets, 0));
+        Assert.AreSame(features, renderer.GetRetainedVectorFeatures(new(1, id), 2, next.StyleAssets, 0));
+        using RenderingEventListener events = new("VectorGeometryFrameCacheSummary");
+        AssertPixelsEqual(expected, renderer.CaptureOffscreenFrameForBenchmark());
+        var caches = events.Events("VectorGeometryFrameCacheSummary");
+        foreach (int kind in new[] { 1, 2 })
+            Assert.AreEqual(changeWidth ? 0 : 1, caches.Single(e => Convert.ToInt32(e.Payload[1]) == kind).Payload[2]);
+    }
+
+    [TestMethod]
     [DataRow(0d, false, false, false)]
     [DataRow(0d, true, false, false)]
     [DataRow(0d, false, true, false)]

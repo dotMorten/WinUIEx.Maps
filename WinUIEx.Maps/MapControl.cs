@@ -954,6 +954,9 @@ public sealed partial class MapControl : Control
         {
             return;
         }
+        if (e.StyleOnly && layer is TileLayerBase custom &&
+            _renderer.TryUpdateVectorStyle(custom.RuntimeId, custom.StyleState))
+            return;
         if (e.Property == MapLayer.AttributionProperty ||
             e.Property == MapLayer.AttributionLinkProperty)
         {
@@ -1034,7 +1037,7 @@ public sealed partial class MapControl : Control
             }
             else if (layer is TileLayerBase custom)
             {
-                AddTileSnapshot(custom.CreateSnapshot(), index, animationsEnabled, renderPlan, tileLayers);
+                AddTileSnapshot(custom.CreateSnapshot(), index, animationsEnabled, renderPlan, tileLayers, custom.StyleState);
             }
             else if (layer is AzureTileLayer azure && azureToken is not null)
             {
@@ -1092,7 +1095,8 @@ public sealed partial class MapControl : Control
         int layerIndex,
         bool animationsEnabled,
         LayerRenderPlanBuilder renderPlan,
-        List<TileLayerSnapshot> tileLayers)
+        List<TileLayerSnapshot> tileLayers,
+        VectorStyleState? styleState = null)
     {
         if (!animationsEnabled)
         {
@@ -1112,7 +1116,7 @@ public sealed partial class MapControl : Control
             snapshot.MinSourceZoom,
             snapshot.TileSize,
             -1,
-            snapshot.Acquisition.LineCompositeOpacity));
+            snapshot.Acquisition.LineCompositeOpacity) { StyleState = styleState });
     }
 
     /// <summary>

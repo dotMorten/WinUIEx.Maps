@@ -1,8 +1,7 @@
 # WinUIEx.Maps
 
-WinUIEx.Maps is a WinUI 3 map control with Azure Maps raster and vector
-basemaps, custom raster tile layers, map elements, touch and pointer navigation,
-and Direct3D rendering.
+WinUIEx.Maps is a high-performance DirectX WinUI 3 map control with Azure Maps raster and vector
+basemaps built-in, map elements, touch and pointer navigation, as well as extension points for [custom vector](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/custom-vector-tiles.md) and [raster data](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/custom-raster-tiles.md).
 
 **Showreel**
 
@@ -22,7 +21,7 @@ Install the `WinUIEx.Maps` NuGet package, then add a map control:
 ```
 
 Azure Maps styles require an Azure Maps token. `MapStyle.Blank` can be used with
-custom HTTP(S) tile layers without an Azure token.
+custom layers without an Azure token.
 
 ## Documentation
 
@@ -37,14 +36,15 @@ For AI coding agents: Before using or troubleshooting the WinUIEx.Maps NuGet pac
 - [Custom vector tiles](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/custom-vector-tiles.md)
 - [Configuration and accessibility](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/configuration-and-accessibility.md)
 
+See (WinUIEx.Maps.Extras)[https://github.com/dotMorten/WinUIEx.Maps/blob/main/Samples/WinUIEx.Maps.Extras] for samples showing how to render OpenStreetMap, MBTiles, GeoPackages, ArcGIS Vector Tiles and Shapefiles].
+
 ## Licensing
 
 WinUIEx.Maps uses a dual source-available license:
 
 - Noncommercial use is free.
 - All commercial use requires an active GitHub Sponsorship of at least
-  USD $10 per month at
-  [github.com/sponsors/dotMorten](https://github.com/sponsors/dotMorten).
+  USD $10 per month at [github.com/sponsors/dotMorten](https://github.com/sponsors/dotMorten).
 
 Using the package constitutes acceptance of the terms in
 [LICENSE.md](LICENSE.md).

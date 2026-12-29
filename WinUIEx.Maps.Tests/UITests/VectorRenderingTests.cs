@@ -1,6 +1,7 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Devices.Geolocation;
+using WinUIEx.Maps.Extras;
 using WinUIEx.Maps.Rendering;
 using WinUIEx.Maps.Tests.UITestHelpers;
 
@@ -11,6 +12,118 @@ namespace WinUIEx.Maps.Tests.UITests;
 public sealed class VectorRenderingTests : MapControlTestHost
 {
     public TestContext TestContext { get; set; } = null!;
+
+    [UITestMethod]
+    public async Task GeoPackageFillHasNoArtificialSeamAndSwitchingToExtrusionRestoresEdges()
+    {
+        string path = await Task.Run(() => GeoPackagePolygonTests.CreatePackage(4326, false));
+        try
+        {
+            var source = await Task.Run(() => GeoPackageSource.Open(path, layers: [new("land")]));
+            var map = await LoadMapControlAsync(new() { Longitude = 0, Latitude = -3 }, 7.25);
+            var layer = new GeoPackageLayer(source, GeoPackagePolygonTests.Style) { FadeDuration = TimeSpan.Zero };
+            map.Layers.Add(layer);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var frame = await map.CaptureRenderedFrameAsync(timeout.Token);
+            var session = layer.CreateSnapshot().Acquisition;
+            var reduced = await Task.Run(() => session.GetVectorTileAsync(new(6, 32, 32), timeout.Token));
+            Assert.HasCount(4, reduced.Features.Features.Single().Polygons.Single().Rings.Single().Points);
+            foreach (int offset in new[] { -2, 0, 2 })
+            {
+                int pixel = (frame.Height / 2 * frame.Width + frame.Width / 2 + offset) * 4;
+                Assert.AreEqual((byte)255, frame.Pixels.Span[pixel + 2]);
+                Assert.AreEqual((byte)0, frame.Pixels.Span[pixel + 1]);
+                var hit = await map.IdentifyAsync(new(map.ActualWidth / 2 + offset, map.ActualHeight / 2), 0, timeout.Token);
+                Assert.IsNotNull(hit);
+                Assert.AreSame(layer, hit.Value.Layer);
+            }
+            layer.SetStyle("""
+                {"version":8,"layers":[{"type":"fill-extrusion","source-layer":"land",
+                "paint":{"fill-extrusion-color":"#ff0000","fill-extrusion-height":12}}]}
+                """);
+            var next = layer.CreateSnapshot().Acquisition;
+            Assert.AreNotSame(session, next);
+            var full = await Task.Run(() => next.GetVectorTileAsync(new(6, 32, 32), timeout.Token));
+            Assert.HasCount(256, full.Features.Features.Single().Polygons.Single().Rings.Single().Points);
+            map.Layers.Remove(layer);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [UITestMethod]
+    public async Task GeoPackageStyleChangeRedrawsAttachedLayer()
+    {
+        string path = await Task.Run(GeoPackageIndexTests.CreatePackage);
+        string index = GeoPackageSource.IndexPath(path);
+        try
+        {
+            var source = await Task.Run(() =>
+            {
+                var catalog = GeoPackageSource.Open(path);
+                catalog.BuildIndex();
+                return catalog.SelectTables([new("places")]);
+            });
+            var map = await LoadMapControlAsync(new() { Longitude = 12.5, Latitude = -7.5 }, 5);
+            const string red = """
+                {"version":8,"layers":[
+                  {"id":"canvas","type":"background","paint":{"background-color":"#eeeeee"}},
+                  {"id":"park","type":"fill","source-layer":"places","paint":{"fill-color":"#ff0000"}},
+                  {"id":"border","type":"line","source-layer":"places","paint":{"line-color":"#000000","line-width":3}},
+                  {"id":"city","type":"circle","source-layer":"places","paint":{"circle-color":"#00ff00","circle-radius":12}}
+                ]}
+                """;
+            using RenderingEventListener listener = new("VectorGeometryFrameCacheSummary");
+            var layer = new GeoPackageLayer(source, red) { FadeDuration = TimeSpan.Zero };
+            map.Layers.Add(layer);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var before = await map.CaptureRenderedFrameAsync(timeout.Token);
+            Assert.IsNotEmpty(ConnectedComponentAnalyzer.Find(before,
+                ConnectedComponentAnalyzer.Near(255, 0, 0, tolerance: 4), minimumPixelCount: 500));
+            var initial = layer.CreateSnapshot();
+            layer.SetStyle(red);
+            Assert.AreSame(initial.Acquisition, layer.CreateSnapshot().Acquisition);
+            layer.SetStyle(red.Replace("#ff0000", "#0000ff").Replace("#eeeeee", "#222222").Replace("#000000", "#ffffff"));
+            Assert.AreSame(initial.Acquisition, layer.CreateSnapshot().Acquisition);
+            var after = await map.CaptureRenderedFrameAsync(timeout.Token);
+            Assert.IsNotEmpty(ConnectedComponentAnalyzer.Find(after,
+                ConnectedComponentAnalyzer.Near(34, 34, 34, tolerance: 4), minimumPixelCount: 500));
+            Assert.IsNotEmpty(ConnectedComponentAnalyzer.Find(after,
+                ConnectedComponentAnalyzer.Near(0, 0, 255, tolerance: 4), minimumPixelCount: 500));
+            Assert.IsEmpty(ConnectedComponentAnalyzer.Find(after,
+                ConnectedComponentAnalyzer.Near(255, 0, 0, tolerance: 4), minimumPixelCount: 500));
+            layer.SetStyle(red);
+            Assert.AreSame(initial.Acquisition, layer.CreateSnapshot().Acquisition);
+            var restored = await map.CaptureRenderedFrameAsync(timeout.Token);
+            Assert.IsNotEmpty(ConnectedComponentAnalyzer.Find(restored,
+                ConnectedComponentAnalyzer.Near(255, 0, 0, tolerance: 4), minimumPixelCount: 500));
+            Assert.IsNotEmpty(ConnectedComponentAnalyzer.Find(restored,
+                ConnectedComponentAnalyzer.Near(0, 255, 0, tolerance: 4), minimumPixelCount: 100));
+            int start = listener.Events("VectorGeometryFrameCacheSummary").Length;
+            layer.SetStyle(red.Replace("#00ff00", "#ff00ff"));
+            Assert.AreSame(initial.Acquisition, layer.CreateSnapshot().Acquisition);
+            var marker = await map.CaptureRenderedFrameAsync(timeout.Token);
+            Assert.IsNotEmpty(ConnectedComponentAnalyzer.Find(marker,
+                ConnectedComponentAnalyzer.Near(255, 0, 255, tolerance: 4), minimumPixelCount: 100));
+            var events = listener.Events("VectorGeometryFrameCacheSummary")[start..];
+            foreach (int kind in new[] { 1, 2 })
+                Assert.IsTrue(events.Any(e => Convert.ToInt32(e.Payload[1]) == kind && Convert.ToInt32(e.Payload[2]) == 1));
+            layer.SetStyle(red);
+            var reverted = await map.CaptureRenderedFrameAsync(timeout.Token);
+            Assert.IsNotEmpty(ConnectedComponentAnalyzer.Find(reverted,
+                ConnectedComponentAnalyzer.Near(0, 255, 0, tolerance: 4), minimumPixelCount: 100));
+            layer.SetStyle(new VectorStyleBuilder().Line("border", "places", "#000000", 2).Build());
+            Assert.AreNotSame(initial.Acquisition, layer.CreateSnapshot().Acquisition);
+            map.Layers.Remove(layer);
+        }
+        finally
+        {
+            File.Delete(index);
+            File.Delete(path);
+        }
+    }
 
     [UITestMethod]
     [DataRow(256, false, 0, 0d)]

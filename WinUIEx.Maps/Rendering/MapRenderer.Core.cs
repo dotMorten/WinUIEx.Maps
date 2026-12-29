@@ -118,6 +118,22 @@ internal sealed partial class MapRenderer : DirectXRenderer
 
     internal event Action<Vector4?>? OpaqueVectorCanvasChanged;
 
+    internal bool TryUpdateVectorStyle(long runtimeId, VectorStyleState? paint)
+    {
+        lock (RenderLock)
+        {
+            int index = Array.FindIndex(_layerRenderPlan, layer => layer.RuntimeId == runtimeId);
+            if (index < 0)
+                return false;
+            // Keep geometry and in-flight requests. The symbol cache key includes the updated layer.
+            var plan = (LayerRenderSnapshot[])_layerRenderPlan.Clone();
+            plan[index] = plan[index] with { StyleState = paint };
+            _layerRenderPlan = plan;
+        }
+        RequestRender();
+        return true;
+    }
+
     /// <summary>
     /// Publishes the ordered layer-snapshot plan consumed by the render thread.
     /// </summary>
@@ -769,7 +785,9 @@ internal sealed partial class MapRenderer : DirectXRenderer
             foreach (VectorResolvedBackground background in
                 state.VectorStyleAssets.ResolveBackgrounds(_displayZoom).Backgrounds)
             {
-                color = background.Style.Color + color * (1 - background.Style.Color.W);
+                var paint = layer.StyleState?.Resolve(background.StyleLayerOrder, false, background.Style.Color)
+                    ?? background.Style.Color;
+                color = paint + color * (1 - paint.W);
             }
             if (color.W >= 0.999f)
             {

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using Windows.Devices.Geolocation;
 using WinUIEx.Maps;
 
-namespace MapSample.Providers;
+namespace WinUIEx.Maps.Extras;
 
 // The same source decoder writes either render tiles or original geographic parts.
 internal readonly struct FeatureGeometryWriter
@@ -20,6 +20,7 @@ internal readonly struct FeatureGeometryWriter
         _id = id;
     }
 
+    /// <summary>Collects original geometry for feature lookup instead of writing clipped tile geometry.</summary>
     public FeatureGeometryWriter()
     {
         _points = [];
@@ -50,10 +51,10 @@ internal readonly struct FeatureGeometryWriter
         };
     }
 
-    internal void AddPoint(string layer, BasicGeoposition point)
+    internal void AddPoint(string layer, BasicGeoposition point, ReadOnlySpan<KeyValuePair<string, string>> attributes)
     {
         if (_tile is not null)
-            _tile.AddPoint(layer, point, _id);
+            _tile.AddPoint(layer, point, attributes, _id);
         else
             _points!.Add(new Geopoint(point));
     }
@@ -67,11 +68,12 @@ internal readonly struct FeatureGeometryWriter
             _paths!.Add(Path(positions));
     }
 
-    internal void AddPolygon(string layer, ReadOnlySpan<ReadOnlyMemory<BasicGeoposition>> rings)
+    internal void AddPolygon(string layer, ReadOnlySpan<ReadOnlyMemory<BasicGeoposition>> rings,
+        ReadOnlySpan<KeyValuePair<string, string>> attributes)
     {
         if (_tile is not null)
         {
-            _tile.AddPolygon(layer, rings, _id);
+            _tile.AddPolygon(layer, rings, attributes, _id);
             return;
         }
         var holes = new Geopath[rings.Length - 1];

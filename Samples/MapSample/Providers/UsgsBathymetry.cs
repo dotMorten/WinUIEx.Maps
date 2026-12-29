@@ -1,11 +1,13 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
-using static MapSample.Providers.VectorStyleBuilder;
+using WinUIEx.Maps.Extras;
+using static WinUIEx.Maps.Extras.VectorStyleBuilder;
 
 namespace MapSample.Providers;
 
@@ -19,6 +21,15 @@ internal static class UsgsBathymetry
         MaxResponseContentBufferSize = 4 * 1024 * 1024,
     };
     private static readonly SemaphoreSlim CacheLock = new(1);
+    private static readonly string[] Suffixes = [".shp", ".shx", ".sbn", ".sbx", ".dbf", ".prj", "_metadata.txt"];
+
+    internal static bool IsSaved(string cache) => Directory.Exists(Path.Combine(cache, Name));
+
+    internal static Task DeleteAsync(string cache)
+    {
+        string folder = Path.Combine(cache, Name);
+        return SavedDownload.DeleteAsync(CacheLock, Suffixes.Select(s => Path.Combine(folder, Name + s)).ToArray(), folder);
+    }
 
     internal static readonly string Style = new VectorStyleBuilder()
         .Line("minor", Name, "#6ab2cd", Zoom((5, 0.6), (9, 1.3)), minZoom: 6,
@@ -56,7 +67,7 @@ internal static class UsgsBathymetry
         Directory.CreateDirectory(staging);
         try
         {
-            foreach (string suffix in new[] { ".shp", ".shx", ".sbn", ".sbx", ".dbf", ".prj", "_metadata.txt" })
+            foreach (string suffix in Suffixes)
             {
                 string file = Name + suffix;
                 var entry = archive.GetEntry(file) ?? throw new InvalidDataException($"Missing {file}.");

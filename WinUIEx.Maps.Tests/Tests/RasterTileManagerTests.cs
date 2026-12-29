@@ -8,6 +8,97 @@ namespace WinUIEx.Maps.Tests;
 public sealed class RasterTileManagerTests
 {
     [TestMethod]
+    public void SceneCanAdvanceWhileStyleSwitchWaitsForRenderer()
+    {
+        using MapRenderer renderer = new();
+        using RasterTileManager manager = new(renderer);
+        var scene = MapCamera.CreateScene(0, 0, 3, 64, 64);
+        var renderLock = typeof(DirectXRenderer).GetProperty("RenderLock",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(renderer)!;
+        void SetStyle(MapStyle style) => manager.SetLayers(new[]
+        {
+            new TileLayerSnapshot(42, 1, new AzureTileAcquisitionSession(style, "test"), 0, 24, true, 1, TimeSpan.Zero)
+        });
+        SetStyle(MapStyle.Road);
+        var switchStyle = new Thread(() => SetStyle(MapStyle.Night));
+        var advanceScene = new Thread(() => manager.UpdateScene(scene));
+        bool advanced;
+        lock (renderLock)
+        {
+            switchStyle.Start();
+            Assert.IsTrue(SpinWait.SpinUntil(() => switchStyle.ThreadState.HasFlag(ThreadState.WaitSleepJoin),
+                TimeSpan.FromSeconds(5)));
+            // Bound the wait so a lock inversion fails the test rather than hanging the runner.
+            advanceScene.Start();
+            advanced = advanceScene.Join(TimeSpan.FromSeconds(5));
+        }
+        Assert.IsTrue(switchStyle.Join(TimeSpan.FromSeconds(5)));
+        Assert.IsTrue(advanceScene.Join(TimeSpan.FromSeconds(5)));
+        Assert.IsTrue(advanced, "The style switch held a scheduler lock while waiting for RenderLock.");
+    }
+
+    [TestMethod]
+    public async Task VectorStyleSwitchRetainsDecodedFeaturesButRejectsChangedTileParameters()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using MapRenderer renderer = new();
+        renderer.InitializeOffscreenForBenchmark(64, 64);
+        renderer.SetCameraTargetImmediately(0, 0, 3, 64, 64);
+        using RasterTileManager manager = new(renderer);
+        var scene = MapCamera.CreateScene(0, 0, 3, 64, 64);
+        manager.UpdateScene(scene);
+        manager.Resume();
+        var id = scene.RequiredTiles[0];
+
+        async Task ShowAsync(MapStyle style, string color, int version, int expectedDownloads)
+        {
+            var acquisition = new StyledAcquisition(id, style, color, version);
+            renderer.SetLayerRenderPlan([new(LayerRenderKind.VectorPoints, 0, 42, true, 1,
+                TimeSpan.Zero, 0, 24, 0, 256, Style: (int)style)]);
+            manager.SetLayers(new[] { new TileLayerSnapshot(42, 1, acquisition, 0, 24, true, 1, TimeSpan.Zero) });
+            await manager.WaitForIdleAsync(timeout.Token);
+            var frame = renderer.CaptureOffscreenFrameForBenchmark();
+            Assert.AreEqual(expectedDownloads, acquisition.Downloads);
+            Assert.AreEqual(color == "#ff0000" ? 255 : 0, (int)frame.Pixels.Span[2]);
+            Assert.AreEqual(color == "#0000ff" ? 255 : 0, (int)frame.Pixels.Span[0]);
+        }
+
+        await ShowAsync(MapStyle.GrayscaleLight, "#ff0000", 1, 1);
+        await ShowAsync(MapStyle.GrayscaleDark, "#0000ff", 1, 0);
+        await ShowAsync(MapStyle.GrayscaleLight, "#ff0000", 1, 0);
+        await ShowAsync(MapStyle.Night, "#0000ff", 2, 1);
+    }
+
+    private sealed class StyledAcquisition(TileId tile, MapStyle style, string color, int version) : RasterTileAcquisitionSession
+    {
+        private readonly VectorStyleAssets _assets = VectorStyleAssets.CreateForTest(style,
+            System.Text.Encoding.UTF8.GetBytes("""
+                {"version":8,"sources":{"base":{"type":"vector","url":"https://example.invalid/?tilesetId=microsoft.base"}},
+                 "layers":[{"type":"background","paint":{"background-color":"COLOR"}}]}
+                """.Replace("COLOR", color)),
+            "{}"u8.ToArray(), [0, 0, 0, 0], 1, 1);
+        internal int Downloads;
+        internal override object SourceKey => this;
+        internal override object VectorDataKey => version;
+        internal override RasterSourceKind SourceKind => RasterSourceKind.Custom;
+        internal override LayerRenderKind RenderKind => LayerRenderKind.VectorPoints;
+        internal override int TileSize => 256;
+        internal override int MinSourceZoom => tile.Zoom;
+        internal override int MaxSourceZoom => tile.Zoom;
+        internal override bool CanAcquire => true;
+        internal override int GetSourceZoom(MapScene scene) => tile.Zoom;
+        internal override bool IncludesTile(TileId id) => id == tile;
+        internal override Task<DecodedRasterTile> GetTileAsync(TileId id, CancellationToken token) =>
+            throw new NotSupportedException();
+        internal override Task<VectorStyleAssets> GetVectorStyleAsync(CancellationToken token) => Task.FromResult(_assets);
+        internal override Task<DecodedVectorTile> GetVectorTileAsync(TileId id, CancellationToken token)
+        {
+            Interlocked.Increment(ref Downloads);
+            return Task.FromResult(new DecodedVectorTile(id, new([]), _assets, [], null, 0, 0));
+        }
+    }
+
+    [TestMethod]
     public void PanAtSameRequestContextDoesNotCancelActiveLoads()
     {
         Assert.IsFalse(RasterTileManager.ShouldCancelActiveRequest(

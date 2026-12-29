@@ -12,6 +12,31 @@ public sealed class VectorStyleTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    public async Task IconSwapUsesPreparedSpriteOnlyForChangedStyleLayer()
+    {
+        const string style = """
+            {"version":8,"layers":[
+              {"type":"symbol","source-layer":"poi","layout":{"icon-image":"pin"}},
+              {"type":"symbol","source-layer":"poi","layout":{"icon-image":"star"}}]}
+            """;
+        const string sprites = """
+            {"pin":{"x":0,"y":0,"width":1,"height":1,"pixelRatio":1,"visible":true},
+             "star":{"x":1,"y":0,"width":1,"height":1,"pixelRatio":1,"visible":true}}
+            """;
+        var assets = CreateAssets(style, sprites, [0,0,255,255,0,255,0,255], 2, 1);
+        var features = CreateFeatures();
+        await assets.PrepareTexturesAsync(features, 5, CancellationToken.None);
+        var original = assets.ResolveSymbols(features, 5).Symbols;
+        Assert.AreNotEqual(original[0].TextureId, original[1].TextureId);
+        var changes = VectorStyleState.Reconcile(style, style.Replace("pin", "star"));
+        Assert.IsNotNull(changes);
+        var updated = assets.ResolveSymbols(features, 5, paint: changes).Symbols;
+        Assert.AreEqual(original[1].TextureId, updated[0].TextureId);
+        Assert.AreEqual(original[1].TextureId, updated[1].TextureId);
+        Assert.IsNull(VectorStyleState.Reconcile(style, style.Replace("poi", "other")));
+    }
+
+    [TestMethod]
     public async Task CirclesResolveNativePaintAndZoomWithoutGlyphsOrSprites()
     {
         const string style = """

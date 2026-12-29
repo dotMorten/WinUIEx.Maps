@@ -5,7 +5,7 @@ using System.Threading;
 using WinUIEx.Maps;
 using static System.Buffers.Binary.BinaryPrimitives;
 
-namespace MapSample.Providers;
+namespace WinUIEx.Maps.Extras;
 
 // Esri's SHX addresses records by ordinal. SBN stores the spatial tree and SBX
 // addresses its bins. Offsets and content lengths in both directories are 16-bit words.

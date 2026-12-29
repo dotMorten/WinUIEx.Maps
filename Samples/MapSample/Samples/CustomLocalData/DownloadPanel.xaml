@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="MapSample.Samples.CustomLocalData.DownloadPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel Spacing="8">
+        <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="12">
+            <Button x:Name="DownloadButton" Content="Download" Click="Download_Click" />
+            <Button x:Name="DeleteButton" Grid.Column="1" Content="Delete download"
+                    Click="Delete_Click" Visibility="Collapsed" />
+            <ProgressRing x:Name="Busy" Grid.Column="2" Width="22" Height="22"
+                          IsActive="False" Visibility="Collapsed" AutomationProperties.Name="Working" />
+            <TextBlock x:Name="Status" Grid.Column="3" VerticalAlignment="Center"
+                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        </Grid>
+        <Grid x:Name="ProgressPanel" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto"
+              ColumnSpacing="12" RowSpacing="6" Visibility="Collapsed">
+            <TextBlock Text="Download" />
+            <ProgressBar x:Name="DownloadBar" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Download" />
+            <TextBlock Grid.Row="1" Text="Unzip" />
+            <ProgressBar x:Name="UnzipBar" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Unzip" />
+        </Grid>
+    </StackPanel>
+</UserControl>

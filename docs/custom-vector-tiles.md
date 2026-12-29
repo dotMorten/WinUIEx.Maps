@@ -117,9 +117,15 @@ vectorLayer.StyleUrl =
     "https://tiles.example.com/styles/night/style.json";
 ```
 
-Changing `StyleUrl` creates a new acquisition session and generation. Obsolete tile and
-style work is canceled when possible, and resources from different style generations are
-not mixed.
+Changing only `StyleUrl` keeps decoded vector tiles, including cached fallback levels.
+The map loads the new style and its resources, prepares symbols from the retained
+features, and reuses compatible line and polygon buffers for palette changes. A new
+generation rejects obsolete requests. Changing the tile template, grid, bounds,
+subdomains, or request headers invalidates the tile data.
+
+Style documents, sprites, glyphs, and uncached tiles may still need network
+requests. Built-in Azure basemaps reload tiles on style changes because the
+requested style affects which features Azure returns.
 
 You can also control the entire layer:
 
@@ -165,7 +171,7 @@ Validation should include:
 - Provider-specific authentication and attribution rules.
 
 The sample application's
-[`ArcGISTileLayer`](../Samples/MapSample/Providers/ArcGISTileLayer.cs) demonstrates this pattern
+[`ArcGISTileLayer`](../Samples/WinUIEx.Maps.Extras/ArcGISTileLayer.cs) demonstrates this pattern
 for an ArcGIS Vector Tile Service. See the
 [ArcGIS Vector Tile Service REST documentation](https://developers.arcgis.com/rest/services-reference/enterprise/vector-tile-service/)
 for the provider contract.
@@ -186,7 +192,7 @@ when no Azure base map is wanted.
 ## 7. OpenStreetMap with 3D buildings
 
 The sample application's
-[`OpenStreetMapVectorTilesPage`](../Samples/MapSample/Samples/Maps/OpenStreetMapVectorTilesPage.xaml.cs)
+[`OpenStreetMap3DVectorTilesPage`](../Samples/MapSample/Samples/CustomOnlineData/OpenStreetMap3DVectorTilesPage.xaml.cs)
 uses OpenStreetMap data served by [OpenFreeMap](https://openfreemap.org/), with the
 OpenMapTiles schema and Liberty style. It uses the same `TileLayer` infrastructure as the
 other custom vector examples and requires no Azure Maps token.
@@ -320,16 +326,110 @@ public sealed class LocalPngLayer(string root) : TileLayerBase
 - Set `Bounds`, `MinSourceZoom`, and `MaxSourceZoom` to limit acquisition. Use
   `MinZoom` (inclusive) and `MaxZoom` (exclusive) for camera visibility. Avoid querying
   a detailed national dataset at world scale without a generalized overview.
-- When your data or inline style changes, call the protected `InvalidateTiles()` on
-  the UI thread to recapture the handler and style and invalidate cached tiles.
+- When only `GetStyleJson()` changes, call `NotifyStyleChanged()` on the UI thread.
+  The map compares the new document with the current style. Literal solid background,
+  fill, outline and line color edits with unchanged alpha can reuse
+  tiles and GPU geometry. Changing an existing circle's paint or a symbol's `icon-image`
+  re-evaluates symbols and collisions without rebuilding line or polygon geometry.
+  Inline layers do not load external sprite sheets; use `circle` for a standalone marker.
+  Other style edits invalidate the layer's tiles. If data
+  or request handlers change, call `InvalidateTiles()` instead.
 
-See the sample [GeoPackage layer](../Samples/MapSample/Providers/GeoPackageTileLayer.cs)
-and [raster reader](../Samples/MapSample/Providers/GeoPackageRasterSource.cs) for SQLite
-sources. The [shapefile layer](../Samples/MapSample/Providers/ShapefileTileLayer.cs) uses
-[SBN/SBX for spatial queries and SHX for record offsets](../Samples/MapSample/Providers/ShapefileIndex.cs).
+### Reusing the sample providers
 
-For complete examples, see the [Shapefiles sample](../Samples/MapSample/Samples/Maps/ShapefilePage.xaml.cs)
-and the [Local Vector Data (GeoPackage) sample](../Samples/MapSample/Samples/Maps/UsgsTopoPage.xaml.cs).
+Reference [WinUIEx.Maps.Extras](../Samples/WinUIEx.Maps.Extras/WinUIEx.Maps.Extras.csproj)
+and import `WinUIEx.Maps.Extras`. Open files on a worker, then construct the layer
+on the UI thread. For example, given a local file path, geographic bounds and a
+cancellation token:
+
+```csharp
+var roads = await Task.Run(() => GeoPackageSource.Open(path, bounds,
+    [new GeoPackageTable("roads", MinZoom: 10)], token: token), token);
+var style = new VectorStyleBuilder().Line("roads", "roads", "#675c50", 2).Build();
+Map.Layers.Add(new GeoPackageLayer(roads, style) { MinSourceZoom = 10, MinZoom = 10 });
+```
+
+If the contents are unknown, open the catalog first. `FeatureTables` and
+`RasterTables` list names from `gpkg_contents`, not just the selected tables.
+Selection validates the requested data without changing the catalog. For example:
+
+```csharp
+var catalog = await Task.Run(() => GeoPackageSource.Open(path, token: token), token);
+if (catalog.RasterTables.Contains("imagery") && catalog.FeatureTables.Contains("roads"))
+{
+    var source = await Task.Run(() => catalog.SelectTables(
+        [new("roads")], rasterTable: "imagery", token: token), token);
+    Map.Layers.Add(new GeoPackageLayer(source));
+    Map.Layers.Add(new GeoPackageLayer(source, style));
+}
+```
+
+Both layers share one source, with independent visibility and opacity. For imagery
+alone, use `GeoPackageSource.Open(path, rasterTable: "imagery")`. Catalog entries
+may use unsupported projections or grids; listing them does not load tile data.
+
+For a dataset split across adjacent files, use `new GeoPackageLayer(sources, style)`
+to create a vector mosaic. Tiles crossing file boundaries combine features from
+all intersecting files. Use tight bounds for each file to avoid unnecessary reads.
+Feature tables support EPSG:4326, 4269 and 3857, and local IDs whose WKT
+declares OGC CRS84 (longitude, latitude).
+Prefer a GeoPackage R-tree; the NGA geometry index is a fallback. For packages
+without indexes, open the catalog before selecting tables. On a worker thread:
+
+```csharp
+if (!catalog.HasIndex)
+    catalog.BuildIndex(token: token);
+var page = catalog.GetUniqueValues("roads", "class", token: token);
+var source = catalog.SelectTables([new("roads", Attributes: ["class"])], token: token);
+```
+
+`BuildIndex` creates a local SQLite sidecar for missing indexes and leaves the
+package untouched. Without an index, only tables with at most 64 rows and 256 KiB
+of geometry are accepted. `GetUniqueValues` returns up to 200 style strings in
+`Values`; pass `NextAfter` as `after` until it is null. For a logical subset, pass
+a filter column and predicate to filter rows before paging. Custom `TileLayerBase`
+handlers can call `source.ReadTileFeatures` for indexed access to the original
+geometry blobs and selected attributes. Copy any spans needed after the callback
+returns. Set `GeoPackageTable.MinimumSize` only on line or polygon tables when
+subpixel features can be skipped. For fill-only sources, `GeoPackageLayer` automatically
+simplifies large single-ring polygons at half a source pixel and clips them to a
+buffered tile before tessellation. Holes, translated fills and sources also used for
+lines, labels or extrusions bypass this optimization. Ambiguous cuts retain the
+uncut ring. Neither feature lookup nor `ReadTileFeatures` uses the reduced geometry.
+When every style rule for a fill-only source uses a literal string `in` or `!in`
+filter, the layer also skips tessellating polygons that match none of the rules.
+Select only the `Attributes`
+needed for styling points, lines and polygons. Call `SetStyle(styleJson)` on a
+vector `GeoPackageLayer` or `ShapefileLayer` on the UI thread to update an attached
+layer without replacing it. Full attributes and original geometry are
+read on demand for identification. For low zooms, `overviewAtZoom` can return a
+pre-opened generalized package or `null` for normal detail. Reuse the same packages
+across requests; callbacks run concurrently on workers and must not access XAML.
+
+See the [GeoPackage layer](../Samples/WinUIEx.Maps.Extras/GeoPackageLayer.cs),
+[feature reader](../Samples/WinUIEx.Maps.Extras/GeoPackageSource.cs)
+and [raster reader](../Samples/WinUIEx.Maps.Extras/GeoPackageRasterTable.cs) for SQLite
+sources. The [shapefile layer](../Samples/WinUIEx.Maps.Extras/ShapefileLayer.cs) uses
+[SBN/SBX for spatial queries and SHX for record offsets](../Samples/WinUIEx.Maps.Extras/ShapefileIndex.cs).
+`new ShapefileLayer(sources, style)` also supports mosaics. Each file's base
+name identifies its style source layer; record IDs are scoped to the individual file.
+
+For complete examples, see the [Shapefiles sample](../Samples/MapSample/Samples/CustomLocalData/ShapefilePage.xaml.cs)
+and the [GeoPackage sample](../Samples/MapSample/Samples/CustomLocalData/GeoPackagePage.xaml.cs).
+Switch between USGS topographic maps and New York in the dataset picker.
+The GeoPackage, MBTiles, and Shapefiles samples share a download panel. Saved
+data opens automatically. **Delete download** removes the selected dataset after
+confirmation. For USGS topographic maps, these actions apply to quadrangles in
+the current view, so panning can reveal other saved maps or areas to download.
+The [New York view](../Samples/MapSample/Samples/CustomLocalData/NewYorkView.xaml.cs)
+downloads BBBike's OpenStreetMap extract once and reopens the local GeoPackage
+on subsequent visits. It uses detail data at zoom 14 and above, without an overview.
+
+For prebuilt vector tiles, use `new MBTilesLayer(path, styleJson) { MaxSourceZoom = 14 }`
+with the zoom limits and style appropriate to your archive. The MBTiles
+sample uses BBBike's Shortbread schema. The layer reads standard TMS rows from
+SQLite, decompresses gzip if needed, and passes MVT to the same decoder as online
+tiles. Identification is limited to the geometry and attributes encoded in the tile.
 
 For optional on-demand lookup of source records by ID, see
 [Implement a queryable TileLayerBase](identify.md#implement-a-queryable-tilelayerbase).

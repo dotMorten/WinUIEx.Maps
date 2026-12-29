@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -8,27 +10,22 @@ using System.Threading.Tasks;
 using WinUIEx.Maps;
 using static System.Buffers.Binary.BinaryPrimitives;
 
-namespace MapSample.Providers;
+namespace WinUIEx.Maps.Extras;
 
-internal sealed class ShapefileTileLayer(ShapefileSource source, string style) : TileLayerBase
+/// <summary>Provides WGS 84 shapefile geometry and an optional DBF attribute for styling.</summary>
+public sealed class ShapefileSource : IVectorFeatureSource
 {
-    protected override string GetStyleJson() => style;
-
-    protected override Func<TileRequest, CancellationToken, ValueTask> CreateTileRequestHandler() => source.ReadTile;
-    protected override Func<FeatureRequest, CancellationToken, ValueTask> CreateFeatureRequestHandler() => source.ReadFeatures;
-}
-
-// Geographic shapefiles with an optional numeric DBF attribute for line styles.
-internal sealed class ShapefileSource
-{
+    private readonly string _sourceId = Guid.NewGuid().ToString("N");
     private readonly string _path;
     private readonly string _layer;
     private readonly string? _field;
     private readonly string?[] _values;
     private readonly ShapefileIndex _index;
-    internal TileLayerBounds Bounds { get; }
+    /// <summary>Gets the geographic extent padded to include features on tile edges.</summary>
+    public TileLayerBounds Bounds { get; }
 
-    internal ShapefileSource(string path, string? field, CancellationToken token)
+    /// <summary>Opens a .shp file and reads its companion indexes and optional style field. Call on a worker thread.</summary>
+    public ShapefileSource(string path, string? field = null, CancellationToken token = default)
     {
         _path = path;
         _field = field;
@@ -57,9 +54,46 @@ internal sealed class ShapefileSource
         _values = ReadColumn(dbf, field, _index.Count, token);
     }
 
-    internal ValueTask ReadTile(TileRequest request, CancellationToken token)
+    /// <summary>Returns up to 200 distinct style strings for a DBF field. Use the file name without
+    /// extension as the layer and pass NextAfter back as after until it is null. Call on a worker.</summary>
+    public (ImmutableArray<string> Values, string? NextAfter) GetUniqueValues(string layer, string field,
+        string? after = null, CancellationToken token = default)
     {
-        var builder = request.CreateVectorTileBuilder();
+        token.ThrowIfCancellationRequested();
+        if (layer != _layer)
+            throw new ArgumentException("Unknown shapefile layer.", nameof(layer));
+        ArgumentException.ThrowIfNullOrWhiteSpace(field);
+        var values = new SortedSet<string>(StringComparer.Ordinal);
+        void Include(string? value)
+        {
+            token.ThrowIfCancellationRequested();
+            if (value is null || string.CompareOrdinal(value, after) <= 0)
+                return;
+            values.Add(value);
+            if (values.Count > IVectorFeatureSource.PageSize + 1)
+                values.Remove(values.Max!);
+        }
+        if (field == _field)
+        {
+            foreach (string? value in _values)
+                Include(value);
+        }
+        else
+        {
+            using var dbf = File.OpenRead(Path.ChangeExtension(_path, ".dbf"));
+            ReadColumn(dbf, field, _index.Count, token, Include);
+        }
+        bool more = values.Count > IVectorFeatureSource.PageSize;
+        if (more)
+            values.Remove(values.Max!);
+        return ([.. values], more ? values.Max : null);
+    }
+
+    void IVectorFeatureSource.RegisterSources(ConcurrentDictionary<string, IVectorFeatureSource> sources)
+        => sources.TryAdd(_sourceId, this);
+
+    void IVectorFeatureSource.ReadTile(TileRequest request, VectorTileBuilder builder, CancellationToken token)
+    {
         var tile = request.Bounds;
         using var file = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.RandomAccess);
         Span<byte> header = stackalloc byte[8];
@@ -73,22 +107,18 @@ internal sealed class ShapefileSource
             if (ReadInt32BigEndian(header) != record.Ordinal + 1 ||
                 ReadInt32BigEndian(header[4..]) * 2L != record.Length)
                 throw new InvalidDataException("SHP record does not match SHX.");
-            ShapefileGeometry.Read(file, record.Length, _index.ShapeType, tile, new(builder, new TileFeatureId(record.Ordinal)), _layer,
+            ShapefileGeometry.Read(file, record.Length, _index.ShapeType, tile, new(builder, new TileFeatureId(record.Ordinal, _sourceId)), _layer,
                 _field is null ? [] : [new KeyValuePair<string, string>(_field, value)], token);
         }
-        return ValueTask.CompletedTask;
     }
 
-    internal ValueTask ReadFeatures(FeatureRequest request, CancellationToken token)
+    ValueTask IVectorFeatureSource.ReadFeatures(FeatureRequest request, CancellationToken token)
     {
         using var shp = File.OpenRead(_path);
         using var shx = File.OpenRead(Path.ChangeExtension(_path, ".shx"));
         using var dbf = File.OpenRead(Path.ChangeExtension(_path, ".dbf"));
         var schema = ReadHeader(dbf, _index.Count, out int stride);
-        string cpg = Path.ChangeExtension(_path, ".cpg");
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        string codePage = File.Exists(cpg) ? File.ReadAllText(cpg).Trim() : "1252";
-        var encoding = int.TryParse(codePage, out int number) ? Encoding.GetEncoding(number) : Encoding.GetEncoding(codePage);
+        var encoding = GetEncoding();
         Span<byte> header = stackalloc byte[8];
         byte[] row = new byte[stride];
         foreach (long id in request.Ids)
@@ -154,32 +184,49 @@ internal sealed class ShapefileSource
         return schema;
     }
 
-    private static string?[] ReadColumn(Stream file, string? field, int count, CancellationToken token)
+    private Encoding GetEncoding()
+    {
+        string cpg = Path.ChangeExtension(_path, ".cpg");
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        string codePage = File.Exists(cpg) ? File.ReadAllText(cpg).Trim() : "1252";
+        return int.TryParse(codePage, out int number) ? Encoding.GetEncoding(number) : Encoding.GetEncoding(codePage);
+    }
+
+    private string?[] ReadColumn(Stream file, string? field, int count, CancellationToken token,
+        Action<string>? visit = null)
     {
         ReadOnlySpan<byte> dbf = ReadHeader(file, count, out int stride);
+        var encoding = GetEncoding();
         int offset = 1, width = 0;
         for (int pos = 32; field is not null && pos + 32 < dbf.Length; pos += 32)
         {
             int size = dbf[pos + 16];
             if (offset + size > stride)
                 throw new InvalidDataException("Invalid DBF field width.");
-            if (dbf[pos + 11] == 'N' && Encoding.ASCII.GetString(dbf.Slice(pos, 11)).TrimEnd('\0') == field)
+            if (encoding.GetString(dbf.Slice(pos, 11)).TrimEnd('\0') == field)
             {
+                if ("CNFLD".IndexOf((char)dbf[pos + 11]) < 0)
+                    throw new NotSupportedException("Expected a text, numeric, logical or date DBF field.");
                 width = size;
                 break;
             }
             offset += size;
         }
         if (field is not null && width == 0)
-            throw new InvalidDataException($"Missing numeric DBF field: {field}.");
-        var values = new string?[count];
+            throw new InvalidDataException($"Missing DBF field: {field}.");
+        string?[] values = visit is null ? new string?[count] : [];
         byte[] row = new byte[stride];
         for (int i = 0; i < count; i++)
         {
             token.ThrowIfCancellationRequested();
             file.ReadExactly(row);
-            if (row[0] != '*')
-                values[i] = width == 0 ? "" : Encoding.ASCII.GetString(row, offset, width).Trim();
+            if (row[0] == '*')
+                continue;
+            string value = width == 0 ? "" : encoding.GetString(row, offset, width).TrimEnd('\0').Trim();
+            if (visit is null)
+                values[i] = value;
+            else
+                visit(value);
         }
         return values;
     }

@@ -40,5 +40,5 @@ For generated geometry or local MVT bytes use `TileLayerBase` and inline style
 JSON instead. The hosted style resource rules do not apply to inline styles.
 
 [Vector style guide](../../../docs/custom-vector-tiles.md) |
-[Style switching and ArcGIS Vector Tile Services](../../../Samples/MapSample/Samples/Maps/CustomVectorTilesPage.xaml.cs) |
-[3D buildings](../../../Samples/MapSample/Samples/Maps/OpenStreetMapVectorTilesPage.xaml.cs)
+[Style switching and ArcGIS Vector Tile Services](../../../Samples/MapSample/Samples/CustomOnlineData/ArcGISVectorTilesPage.xaml.cs) |
+[3D buildings](../../../Samples/MapSample/Samples/CustomOnlineData/OpenStreetMap3DVectorTilesPage.xaml.cs)

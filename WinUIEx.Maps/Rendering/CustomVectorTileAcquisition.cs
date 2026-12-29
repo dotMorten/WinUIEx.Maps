@@ -42,19 +42,15 @@ internal sealed class CustomVectorTileAcquisitionSession :
         _styleProvider = new CustomVectorStyleProvider(
             styleUrl,
             _requestHeaders);
-        _sourceKey = new CustomVectorSourceKey(
-            tileUrl,
-            styleUrl,
-            bounds,
-            isTms,
-            maximumSourceZoom,
-            minimumSourceZoom,
-            string.Join("\u001f", subdomains),
-            tileSize,
-            _requestHeaders.Fingerprint);
+        _sourceKey = new CustomVectorSourceKey(_tileTemplate.SourceKey, styleUrl);
     }
 
     internal override object SourceKey => _sourceKey;
+
+    internal override object VectorDataKey => _tileTemplate.SourceKey;
+
+    internal override Task<VectorStyleAssets> GetVectorStyleAsync(CancellationToken token) =>
+        _styleProvider.GetAssetsAsync(token);
 
     internal override RasterSourceKind SourceKind => RasterSourceKind.Custom;
 
@@ -125,16 +121,7 @@ internal sealed class CustomVectorTileAcquisitionSession :
             Stopwatch.GetElapsedTime(decodeStarted).TotalMilliseconds);
     }
 
-    private sealed record CustomVectorSourceKey(
-        string TileUrl,
-        string StyleUrl,
-        TileLayerBounds Bounds,
-        bool IsTms,
-        int MaximumSourceZoom,
-        int MinimumSourceZoom,
-        string Subdomains,
-        int TileSize,
-        string RequestHeadersFingerprint)
+    private sealed record CustomVectorSourceKey(object TileSource, string StyleUrl)
     {
         public override string ToString() => nameof(CustomVectorSourceKey);
     }
@@ -241,7 +228,7 @@ internal sealed class CustomVectorStyleProvider
             .ConfigureAwait(false);
         CustomVectorStyleResourceUrls resources =
             GetResourceUrls(styleJson.Memory, _styleUri);
-        VectorStyle style = VectorStyle.ParseCustom(styleJson.Memory);
+        VectorStyle style = VectorStyle.ParseCustom(styleJson.Memory, retainDocument: true);
         VectorSpriteAtlas spriteAtlas;
         int spriteWidth;
         int spriteHeight;

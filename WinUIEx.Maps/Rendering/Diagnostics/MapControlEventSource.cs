@@ -2232,4 +2232,18 @@ internal sealed class MapControlEventSource : EventSource
         if (IsEnabled(EventLevel.Verbose, Keywords.VectorTiles | Keywords.Frames))
             WriteEvent(101, batchCount);
     }
+
+    [Event(102, Level = EventLevel.Verbose, Keywords = Keywords.VectorTiles)]
+    public void VectorStyleChanged(int reusedAcquisition, int changedColorCount)
+    {
+        if (IsEnabled(EventLevel.Verbose, Keywords.VectorTiles))
+            WriteEvent(102, reusedAcquisition, changedColorCount);
+    }
+
+    [Event(103, Level = EventLevel.Verbose, Keywords = Keywords.VectorTiles | Keywords.Cache)]
+    public void VectorStyleRebound(int retainedTiles, int compatibleGround)
+    {
+        if (IsEnabled(EventLevel.Verbose, Keywords.VectorTiles | Keywords.Cache))
+            WriteEvent(103, retainedTiles, compatibleGround);
+    }
 }

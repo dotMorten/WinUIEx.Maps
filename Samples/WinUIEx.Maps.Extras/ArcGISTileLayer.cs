@@ -8,18 +8,22 @@ using System.Threading;
 using System.Threading.Tasks;
 using WinUIEx.Maps;
 
-namespace MapSample.Providers;
+namespace WinUIEx.Maps.Extras;
 
+/// <summary>Displays vector tiles using an ArcGIS VectorTileServer's metadata and style.</summary>
 public sealed class ArcGISTileLayer : TileLayer
 {
     private const int MaximumServiceMetadataBytes = 4 * 1024 * 1024;
     private const string TemplateMarkerPrefix = "__WINUIEX_";
     private static readonly HttpClient HttpClient = new();
 
+    /// <summary>URL of the Esri World Basemap vector tile service.</summary>
     public const string DefaultServiceUrl =
         "https://basemaps.arcgis.com/arcgis/rest/services/World_Basemap_v2/VectorTileServer";
+    /// <summary>URL of the Night style for the World Basemap.</summary>
     public const string NightStyleUrl =
         "https://www.arcgis.com/sharing/rest/content/items/86f556a2d1fd468181855a35e344567f/resources/styles/root.json";
+    /// <summary>URL of the Modern Antique style for the World Basemap.</summary>
     public const string ModernAntiqueStyleUrl =
         "https://www.arcgis.com/sharing/rest/content/items/effe3475f05a4d608e66fd6eeb2113c0/resources/styles/root.json";
 
@@ -33,6 +37,7 @@ public sealed class ArcGISTileLayer : TileLayer
         AttributionLink = attributionLink;
     }
 
+    /// <summary>Reads service metadata and creates a layer on the calling UI thread, optionally using an ArcGIS access token.</summary>
     public static async Task<ArcGISTileLayer> CreateAsync(
         string serviceUrl,
         string? token = null,

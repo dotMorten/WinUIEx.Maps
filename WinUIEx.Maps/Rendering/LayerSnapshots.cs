@@ -37,7 +37,10 @@ internal readonly record struct LayerRenderSnapshot(
     double LineCompositeOpacity = 1,
     long RasterOverlayParentId = 0,
     bool RasterPremultiplied = false,
-    bool RoundRasterSourceZoom = false);
+    bool RoundRasterSourceZoom = false)
+{
+    internal VectorStyleState? StyleState { get; init; }
+}
 
 /// <summary>
 /// Classifies built-in Azure and custom raster sources for acquisition behavior and
@@ -185,6 +188,12 @@ internal abstract class RasterTileAcquisitionSession
     /// Like SourceKey, this private configuration must never be logged.
     /// </summary>
     internal virtual object? RefreshIdentity => null;
+
+    // Only sources with style-independent tile data can reuse decoded features.
+    internal virtual object? VectorDataKey => null;
+
+    internal virtual Task<VectorStyleAssets> GetVectorStyleAsync(CancellationToken token) =>
+        throw new NotSupportedException("This source does not support independent vector styles.");
 
     internal abstract RasterSourceKind SourceKind { get; }
 

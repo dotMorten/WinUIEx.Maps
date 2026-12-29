@@ -539,6 +539,24 @@ internal static class VectorTileDecoder
         {
             return;
         }
+        // Most building footprints are simple quadrilaterals. Only split on the
+        // diagonal when all four strict turns agree; leave holes and ties to LibTess.
+        if (rings.Count == 1 && rings[0].Points is [var a, var b, var c, var d] &&
+            trianglePointCount <= MaximumPolygonTrianglePoints - 6)
+        {
+            static double Turn(VectorTilePoint p, VectorTilePoint q, VectorTilePoint r) =>
+                (q.X - p.X) * (r.Y - p.Y) - (q.Y - p.Y) * (r.X - p.X);
+
+            double abc = Turn(a, b, c), bcd = Turn(b, c, d), cda = Turn(c, d, a), dab = Turn(d, a, b);
+            if ((abc > 0 && bcd > 0 && cda > 0 && dab > 0) ||
+                (abc < 0 && bcd < 0 && cda < 0 && dab < 0))
+            {
+                polygons.Add(new VectorTilePolygon(rings.ToArray(), [a, b, c, a, c, d]));
+                trianglePointCount += 6;
+                rings.Clear();
+                return;
+            }
+        }
         tessellator ??= new Tess();
         foreach (VectorTileRing ring in rings)
         {
