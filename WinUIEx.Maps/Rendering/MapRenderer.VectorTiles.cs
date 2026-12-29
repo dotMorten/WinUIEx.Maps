@@ -1379,24 +1379,31 @@ internal sealed partial class MapRenderer
         VectorTilePoint[] linePoints = symbols[group[0]].LinePoints!;
         int pointCount = linePoints.Length +
             (symbols[group[0]].IsClosedLine && linePoints[0] != linePoints[^1] ? 1 : 0);
-        MapScreenPoint[] path = MapScreenPointPool.Rent(pointCount);
-        double[]? distances = null;
+        const int stackPointLimit = 32;
+        MapScreenPoint[]? rentedPath = null;
+        double[]? rentedDistances = null;
+        Span<MapScreenPoint> path = pointCount <= stackPointLimit
+            ? stackalloc MapScreenPoint[pointCount]
+            : (rentedPath = MapScreenPointPool.Rent(pointCount)).AsSpan(0, pointCount);
         try
         {
-            distances = ArrayPool<double>.Shared.Rent(checked(pointCount * 2));
+            Span<double> distances = pointCount <= stackPointLimit
+                ? stackalloc double[pointCount * 2]
+                : (rentedDistances = ArrayPool<double>.Shared.Rent(checked(pointCount * 2)));
             ProjectVectorLine(linePoints, tile, viewportWidth, viewportHeight,
-                heading, pitch, path.AsSpan(0, pointCount));
+                heading, pitch, path);
             AddProjectedLineSymbols(
-                symbols, group, linePoints, path.AsSpan(0, pointCount),
-                distances.AsSpan(0, pointCount),
-                distances.AsSpan(pointCount, pointCount),
+                symbols, group, linePoints, path,
+                distances[..pointCount],
+                distances.Slice(pointCount, pointCount),
                 tile, viewportWidth, viewportHeight, heading, pitch, projected, candidate);
         }
         finally
         {
-            MapScreenPointPool.Return(path);
-            if (distances is not null)
-                ArrayPool<double>.Shared.Return(distances);
+            if (rentedPath is not null)
+                MapScreenPointPool.Return(rentedPath);
+            if (rentedDistances is not null)
+                ArrayPool<double>.Shared.Return(rentedDistances);
             candidate.Clear();
         }
     }

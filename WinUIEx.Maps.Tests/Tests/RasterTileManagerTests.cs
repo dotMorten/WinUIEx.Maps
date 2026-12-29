@@ -521,6 +521,12 @@ public sealed class RasterTileManagerTests
             await acquisition.AttributionRestarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.IsFalse(acquisition.HeldToken.IsCancellationRequested);
             Assert.IsFalse(acquisition.AttributionToken.IsCancellationRequested);
+
+            // Exercise shutdown with both requests still active. Bound the join so
+            // a cancellation lock inversion fails this test, not the whole run.
+            await Task.Run(manager.Dispose).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.IsTrue(acquisition.HeldToken.IsCancellationRequested);
+            Assert.IsTrue(acquisition.AttributionToken.IsCancellationRequested);
         }
         finally
         {

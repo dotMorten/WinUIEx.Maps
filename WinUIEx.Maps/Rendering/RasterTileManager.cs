@@ -885,9 +885,11 @@ internal sealed class RasterTileManager : IDisposable
                     .ToArray();
                 _processingRun = null;
                 _retiredProcessingRuns.Clear();
-                _lifetime.Cancel();
             }
 
+            // Cancellation can inline scheduler completion. Its workers already take
+            // the scheduler lock before checking this worker's state under _sync.
+            _lifetime.Cancel();
             foreach (ProcessingRun run in processingRuns)
             {
                 try
