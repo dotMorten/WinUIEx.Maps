@@ -101,6 +101,18 @@ public sealed class FeatureQueryTests
         Assert.IsFalse(typeof(FeatureGeometryWriter).IsPublic);
         Assert.IsFalse(typeof(ShapefileIndex).IsPublic);
         Assert.IsFalse(typeof(IVectorFeatureSource).IsPublic);
+        Assert.IsTrue(typeof(IVectorStyleSource).IsPublic);
+        Assert.IsTrue(typeof(IVectorStyleSource).IsAssignableFrom(typeof(GeoPackageSource)));
+        Assert.IsTrue(typeof(IVectorStyleSource).IsAssignableFrom(typeof(ShapefileSource)));
+        Assert.IsNotNull(typeof(GeoPackageSource).GetMethod("GetIndexPath", [typeof(string)]));
+        Assert.IsNotNull(typeof(MBTilesLayer).GetMethod("SetStyle", [typeof(string)]));
+        foreach (var style in new[] { typeof(MBTilesLayer).GetProperty("StyleJson"),
+            typeof(GeoPackageLayer).GetProperty("StyleJson"), typeof(ShapefileLayer).GetProperty("StyleJson") })
+        {
+            Assert.IsNotNull(style);
+            Assert.AreEqual(typeof(string), style.PropertyType);
+            Assert.IsFalse(style.CanWrite);
+        }
         Assert.IsNotNull(typeof(ShapefileLayer).GetConstructor(
             [typeof(System.Collections.Immutable.ImmutableArray<ShapefileSource>), typeof(string)]));
         Assert.IsNull(typeof(GeoPackageSource).GetMethod("ReadTile"));

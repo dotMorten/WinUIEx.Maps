@@ -16,7 +16,7 @@ internal static class SavedDownload
             foreach (string path in paths)
             {
                 string? index = path.EndsWith(".gpkg", StringComparison.OrdinalIgnoreCase) && File.Exists(path)
-                    ? GeoPackageSource.IndexPath(path) : null;
+                    ? GeoPackageSource.GetIndexPath(path) : null;
                 await DeleteFileAsync(path);
                 if (index is not null)
                     await DeleteFileAsync(index);

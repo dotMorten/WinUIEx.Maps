@@ -56,8 +56,15 @@ The style can reference:
 - Relative or absolute HTTP/HTTPS resource URLs.
 - Source layers and properties contained in the MVT data.
 
-Relative sprite and glyph URLs resolve from the style URL. Keep all resources reachable
-from the application and use provider-authorized origins.
+For HTTP(S) styles, relative sprite and glyph URLs resolve from the style URL.
+`StyleUrl` also accepts an absolute local file URI, for example
+`new Uri(Path.GetFullPath("style.json")).AbsoluteUri`. Use UTF-8 JSON (at most 4 MiB).
+A local style can reference absolute HTTP(S) URLs, local file URIs or paths relative to
+the style file. For example, `"sprite": "icons/sprite"` loads `icons/sprite.json` and
+`icons/sprite.png`, and `"glyphs": "fonts/{fontstack}/{range}.pbf"` loads ranges such
+as `fonts/Roboto Regular/0-255.pbf`. Remote styles cannot read local files. `TileUrl` still requires
+HTTP(S). Files are not watched: write a revised style to a new file and assign its URI
+to `StyleUrl`. Keep the current file available while the layer is in use.
 
 WinUIEx.Maps intentionally implements a subset of the Style Specification. It supports the
 background, circle, fill, fill-extrusion, line, and symbol behavior used by its renderer, including many

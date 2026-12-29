@@ -23,11 +23,12 @@ public sealed class TileLayerOptions
     public string TileUrl { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets the optional HTTP or HTTPS Mapbox Style Specification URL.
+    /// Gets or sets the optional HTTP, HTTPS or local file URI of a Mapbox style.
     /// </summary>
     /// <remarks>
     /// When non-null, <see cref="TileUrl"/> is interpreted as a Mapbox Vector Tile PBF
     /// template and this URL supplies its style, sprite, and glyph configuration.
+    /// Local styles may use relative or absolute local files for sprites and glyphs.
     /// The default is <see langword="null"/>, which configures a raster tile layer.
     /// </remarks>
     public string? StyleUrl { get; set; }

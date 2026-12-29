@@ -1,12 +1,47 @@
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using WinUIEx.Maps.Rendering;
+using WinUIEx.Maps.Tests.UITestHelpers;
 
 namespace WinUIEx.Maps.Tests;
 
 [TestClass]
 public sealed class VectorGlyphRangeDecoderTests
 {
+    [TestMethod]
+    public async Task LocalStyleLoadsRelativeSpriteAndFontStackWithSpaces()
+    {
+        string directory = Directory.CreateTempSubdirectory("map assets ").FullName;
+        try
+        {
+            string style = Path.Combine(directory, "style.json");
+            await File.WriteAllTextAsync(style, """
+                {"version":8,"sprite":"icons/pin","glyphs":"fonts/{fontstack}/{range}.pbf",
+                 "layers":[{"id":"water","type":"fill","source-layer":"water","paint":{"fill-color":"#2277bb"}}]}
+                """);
+            string sprite = Path.Combine(directory, "icons", "pin");
+            await new MapRenderFrame(new byte[] { 0, 0, 255, 255 }, 1, 1).SavePngAsync(sprite + ".png");
+            await File.WriteAllTextAsync(sprite + ".json", """
+                {"marker":{"width":1,"height":1,"x":0,"y":0,"pixelRatio":1}}
+                """, Encoding.UTF8);
+            const string font = "Roboto Regular";
+            string fonts = Directory.CreateDirectory(Path.Combine(directory, "fonts", font)).FullName;
+            await File.WriteAllBytesAsync(Path.Combine(fonts, "0-255.pbf"),
+                FontStack(font, "0-255", Glyph(32, [], 0, 0, 0, 0, 6)));
+            string url = new Uri(style).AbsoluteUri;
+            var provider = new CustomVectorStyleProvider(url, new CustomRequestHeaders(new Dictionary<string, string>(), url));
+            var assets = await provider.GetAssetsAsync(default);
+            VectorGlyphKey key = new(font, 32);
+            await assets.GlyphAtlas.PrepareAsync(new[] { key }, default);
+            Assert.IsTrue(assets.GlyphAtlas.TryGetOrCreateTexture(key, out var glyph, out _));
+            Assert.AreEqual(6u, glyph.Advance);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [TestMethod]
     public void DecodesMapboxGlyphMetricsAndBitmap()
     {

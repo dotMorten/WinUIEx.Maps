@@ -8,6 +8,15 @@ namespace WinUIEx.Maps.Tests.Tests;
 public sealed class MapControlViewApiTests
 {
     [TestMethod]
+    public void CaptureMapReturnsSoftwareBitmapWithOptionalCancellation()
+    {
+        var method = typeof(MapControl).GetMethod(nameof(MapControl.CaptureMapAsync), [typeof(CancellationToken)]);
+        Assert.IsNotNull(method);
+        Assert.AreEqual(typeof(Task<Windows.Graphics.Imaging.SoftwareBitmap>), method.ReturnType);
+        Assert.IsTrue(method.GetParameters()[0].IsOptional);
+    }
+
+    [TestMethod]
     public void TrySetViewAsyncExposesAllUwpOverloads()
     {
         Type type = typeof(MapControl);

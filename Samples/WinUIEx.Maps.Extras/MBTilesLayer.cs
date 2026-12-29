@@ -8,7 +8,10 @@ namespace WinUIEx.Maps.Extras;
 public sealed class MBTilesLayer : TileLayerBase
 {
     private readonly string _path;
-    private readonly string _style;
+    private string _style;
+
+    /// <summary>Gets the current inline vector style.</summary>
+    public string StyleJson => _style;
 
     /// <summary>Creates a vector layer. Set the source zoom limits to match the archive's metadata.</summary>
     /// <param name="path">Path to the read-only MBTiles database with standard TMS rows.</param>
@@ -19,6 +22,19 @@ public sealed class MBTilesLayer : TileLayerBase
         ArgumentException.ThrowIfNullOrWhiteSpace(styleJson);
         _path = Path.GetFullPath(path);
         _style = styleJson;
+    }
+
+    /// <summary>Replaces the inline vector style on the layer's UI thread without reopening the archive.</summary>
+    public void SetStyle(string styleJson)
+    {
+        if (!DispatcherQueue.HasThreadAccess)
+            throw new InvalidOperationException("Change the style on the layer's UI thread.");
+        ArgumentException.ThrowIfNullOrWhiteSpace(styleJson);
+        if (_style == styleJson)
+            return;
+        VectorStyleJson.Validate(styleJson);
+        _style = styleJson;
+        NotifyStyleChanged();
     }
 
     /// <inheritdoc/>

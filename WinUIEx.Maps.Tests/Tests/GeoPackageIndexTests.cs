@@ -12,13 +12,17 @@ public sealed class GeoPackageIndexTests
     public void LocalCrs84IdSupportsIndexedTileVisitorsAndFilteredValues()
     {
         string path = CreatePackage(100000);
-        string index = GeoPackageSource.IndexPath(path);
+        string index = GeoPackageSource.GetIndexPath(path);
         try
         {
             var catalog = GeoPackageSource.Open(path);
             Assert.IsFalse(catalog.HasIndex);
             catalog.BuildIndex();
             var source = catalog.SelectTables([new("places", Attributes: ["kind"]) { MinimumSize = 0.5 }]);
+            Assert.IsEmpty(catalog.StyleLayers);
+            var layer = Assert.ContainsSingle(source.StyleLayers);
+            Assert.AreEqual("places", layer.Layer);
+            Assert.AreEqual("kind", Assert.ContainsSingle(layer.Fields));
             List<string> hits = [];
             source.ReadTileFeatures(new TileRequest(new(1, 1, 1), 512, true, default),
                 (table, id, blob, attributes) =>
@@ -45,7 +49,7 @@ public sealed class GeoPackageIndexTests
     public async Task SidecarFiltersMixedGeometryAndPreservesStyleAttributes()
     {
         string path = CreatePackage();
-        string index = GeoPackageSource.IndexPath(path);
+        string index = GeoPackageSource.GetIndexPath(path);
         try
         {
             var catalog = GeoPackageSource.Open(path);
@@ -85,7 +89,7 @@ public sealed class GeoPackageIndexTests
     public void CanceledBuildDoesNotPublishAnIndex()
     {
         string path = CreatePackage();
-        string index = GeoPackageSource.IndexPath(path);
+        string index = GeoPackageSource.GetIndexPath(path);
         try
         {
             var source = GeoPackageSource.Open(path);
@@ -112,7 +116,7 @@ public sealed class GeoPackageIndexTests
         string path = CreatePackage();
         try
         {
-            IVectorFeatureSource source = GeoPackageSource.Open(path);
+            IVectorStyleSource source = GeoPackageSource.Open(path);
             var first = source.GetUniqueValues("places", "kind");
             Assert.HasCount(200, first.Values);
             Assert.AreEqual("", first.Values[0]);

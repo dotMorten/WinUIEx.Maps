@@ -23,16 +23,19 @@ public sealed partial class ShapefilePage : Page
             {
                 var source = await Task.Run(() => UsgsBathymetry.OpenAsync(cache, token), token);
                 token.ThrowIfCancellationRequested();
-                Map.Layers.Add(new ShapefileLayer(source, UsgsBathymetry.Style)
+                var layer = new ShapefileLayer(source, UsgsBathymetry.Style)
                 {
                     TileSize = 256,
                     MaxSourceZoom = 12,
                     Attribution = "USGS Open-File Report 2005-1066",
                     AttributionLink = new Uri("https://pubs.usgs.gov/of/2005/1066/htmldocs/meta.htm"),
-                });
+                };
+                Map.Layers.Add(layer);
+                Editor.Bind(Map, () => layer.StyleJson, layer.SetStyle, () => [source]);
             },
             () =>
             {
+                Editor.Clear();
                 AttributesOverlay.Clear();
                 Map.Layers.Clear();
                 return Task.Run(() => UsgsBathymetry.DeleteAsync(cache));

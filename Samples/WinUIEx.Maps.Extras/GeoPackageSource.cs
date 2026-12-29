@@ -75,6 +75,9 @@ public sealed partial class GeoPackageSource : IVectorFeatureSource
     /// <summary>All tile tables declared in gpkg_contents. Grid compatibility is checked on selection.</summary>
     public ImmutableArray<string> RasterTables { get; }
     internal TileLayerBounds Bounds { get; }
+    /// <inheritdoc/>
+    public IEnumerable<(string Layer, ImmutableArray<string> Fields)> StyleLayers =>
+        _queries.Select(q => (q.Layer.Table, q.Layer.Attributes.IsDefault ? ImmutableArray<string>.Empty : q.Layer.Attributes));
     TileLayerBounds IVectorFeatureSource.Bounds => Bounds;
     internal GeoPackageRasterTable? Raster { get; }
 
@@ -179,7 +182,7 @@ public sealed partial class GeoPackageSource : IVectorFeatureSource
                 fields += $", f.{Quote(band.Column)}";
             if (kind == IndexKind.None && attachedIndex is null)
             {
-                var candidate = IndexPath(path);
+                var candidate = GetIndexPath(path);
                 if (File.Exists(candidate))
                 {
                     AttachIndex(db, candidate);
@@ -341,7 +344,7 @@ public sealed partial class GeoPackageSource : IVectorFeatureSource
         command.ExecuteNonQuery();
         if (_attachedIndex is not null)
         {
-            if (_attachedIndex != IndexPath(Path))
+            if (_attachedIndex != GetIndexPath(Path))
                 throw new InvalidDataException("The GeoPackage changed. Reopen it and rebuild its index.");
             AttachIndex(db, _attachedIndex);
         }

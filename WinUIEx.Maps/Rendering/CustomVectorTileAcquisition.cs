@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
@@ -192,17 +193,20 @@ internal sealed class CustomVectorStyleProvider
         string? sprite = TryGetOptionalString(root, "sprite");
         string? glyphs = TryGetOptionalString(root, "glyphs");
         Uri resourceBaseUri = GetResourceBaseUri(styleUri);
-        return new CustomVectorStyleResourceUrls(
-            sprite is null ? null : new Uri(resourceBaseUri, sprite),
-            glyphs is null
-                ? null
-                : ResolveTemplateUrl(resourceBaseUri, glyphs));
+        Uri? spriteUri = sprite is null ? null : new Uri(resourceBaseUri, sprite);
+        string? glyphTemplate = glyphs is null ? null : ResolveTemplateUrl(resourceBaseUri, glyphs);
+        bool Allowed(Uri uri) => uri.Scheme is "http" or "https" ||
+            (styleUri.IsFile && TileLayer.IsLocalStyleFile(uri));
+        if ((spriteUri is not null && !Allowed(spriteUri)) ||
+            (glyphTemplate is not null && !Allowed(new Uri(glyphTemplate))))
+            throw new InvalidDataException("Only local styles can reference local sprite and glyph files. Other resources must use HTTP or HTTPS.");
+        return new(spriteUri, glyphTemplate);
     }
 
     private static Uri GetResourceBaseUri(Uri styleUri)
     {
         string lastSegment = styleUri.Segments[^1];
-        if (styleUri.AbsolutePath.EndsWith("/", StringComparison.Ordinal) ||
+        if (styleUri.IsFile || styleUri.AbsolutePath.EndsWith("/", StringComparison.Ordinal) ||
             lastSegment.Contains('.', StringComparison.Ordinal))
         {
             return styleUri;
@@ -215,20 +219,44 @@ internal sealed class CustomVectorStyleProvider
         return builder.Uri;
     }
 
+    internal static async Task<PooledByteBuffer> ReadResourceAsync(Uri uri, string mediaType,
+        int maximumBytes, CustomRequestHeaders headers, CancellationToken token)
+    {
+        if (!uri.IsFile)
+            return await CustomTileHttp.GetBytesAsync(uri, mediaType, maximumBytes, headers, token).ConfigureAwait(false);
+
+        token.ThrowIfCancellationRequested();
+        if (!TileLayer.IsLocalStyleFile(uri))
+            throw new InvalidDataException("Expected a local style resource.");
+        await using var file = new FileStream(uri.LocalPath, FileMode.Open, FileAccess.Read,
+            FileShare.Read | FileShare.Delete, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        long size = file.Length;
+        if (size > maximumBytes)
+            throw new InvalidDataException($"The style resource exceeds the {maximumBytes} byte limit.");
+        int length = (int)size;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
+        try
+        {
+            await file.ReadExactlyAsync(buffer.AsMemory(0, length), token).ConfigureAwait(false);
+            return new PooledByteBuffer(buffer, length);
+        }
+        catch
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+            throw;
+        }
+    }
+
     private async Task<VectorStyleAssets> LoadAsync(
         CancellationToken cancellationToken)
     {
         long started = Stopwatch.GetTimestamp();
-        using PooledByteBuffer styleJson = await CustomTileHttp.GetBytesAsync(
-                _styleUri,
-                "application/json",
-                MaximumStyleBytes,
-                _requestHeaders,
-                cancellationToken)
-            .ConfigureAwait(false);
+        using PooledByteBuffer buffer = await ReadResourceAsync(_styleUri, "application/json",
+            MaximumStyleBytes, _requestHeaders, cancellationToken).ConfigureAwait(false);
+        var styleJson = JsonContent(buffer);
         CustomVectorStyleResourceUrls resources =
-            GetResourceUrls(styleJson.Memory, _styleUri);
-        VectorStyle style = VectorStyle.ParseCustom(styleJson.Memory, retainDocument: true);
+            GetResourceUrls(styleJson, _styleUri);
+        VectorStyle style = VectorStyle.ParseCustom(styleJson, retainDocument: true);
         VectorSpriteAtlas spriteAtlas;
         int spriteWidth;
         int spriteHeight;
@@ -294,29 +322,33 @@ internal sealed class CustomVectorStyleProvider
             spriteWidth,
             spriteHeight,
             Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-        VectorStyleCompatibility.Report(-1, styleJson.Memory, style);
+        VectorStyleCompatibility.Report(-1, styleJson, style);
         return assets;
     }
+
+    private static ReadOnlyMemory<byte> JsonContent(PooledByteBuffer buffer) =>
+        buffer.Memory.Span.StartsWith(Encoding.UTF8.Preamble)
+            ? buffer.Memory[Encoding.UTF8.Preamble.Length..] : buffer.Memory;
 
     private async Task<Dictionary<string, VectorSpriteEntry>> LoadSpriteIndexAsync(
         Uri uri,
         CancellationToken cancellationToken)
     {
-        using PooledByteBuffer content = await CustomTileHttp.GetBytesAsync(
+        using PooledByteBuffer content = await ReadResourceAsync(
                 uri,
                 "application/json",
                 MaximumSpriteIndexBytes,
                 _requestHeaders,
                 cancellationToken)
             .ConfigureAwait(false);
-        return VectorSpriteAtlas.ParseIndex(content.Memory);
+        return VectorSpriteAtlas.ParseIndex(JsonContent(content));
     }
 
     private async Task<AzureVectorStyleProvider.DecodedSpriteImage> LoadSpriteImageAsync(
         Uri uri,
         CancellationToken cancellationToken)
     {
-        using PooledByteBuffer content = await CustomTileHttp.GetBytesAsync(
+        using PooledByteBuffer content = await ReadResourceAsync(
                 uri,
                 "image/png",
                 MaximumEncodedSpriteBytes,
@@ -396,6 +428,9 @@ internal sealed class CustomVectorGlyphProvider : IVectorGlyphProvider
         CancellationToken cancellationToken)
     {
         long started = Stopwatch.GetTimestamp();
+        if (_glyphTemplate.StartsWith("file:", StringComparison.OrdinalIgnoreCase) &&
+            (key.FontStack is "." or ".." || key.FontStack.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0))
+            throw new InvalidDataException("A local glyph font stack must be a single file name component.");
         string requestUrl = _glyphTemplate
             .Replace(
                 "{fontstack}",
@@ -408,7 +443,7 @@ internal sealed class CustomVectorGlyphProvider : IVectorGlyphProvider
         PooledByteBuffer encoded;
         try
         {
-            encoded = await CustomTileHttp.GetBytesAsync(
+            encoded = await CustomVectorStyleProvider.ReadResourceAsync(
                     new Uri(requestUrl),
                     "application/x-protobuf",
                     MaximumGlyphRangeBytes,

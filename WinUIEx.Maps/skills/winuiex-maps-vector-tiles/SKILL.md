@@ -25,6 +25,9 @@ Map.Layers.Add(streets);
 Use `MapStyle.Blank` to replace Azure. Supply the provider's `Attribution`
 and `AttributionLink`. Switch styles on the UI thread by assigning a compatible
 URL to `streets.StyleUrl`; don't add a second opaque layer.
+`StyleUrl` accepts a local `file:///` URI as well as HTTP(S). Local styles can
+use relative or absolute local sprite and glyph paths. Remote styles cannot
+load local files, and `TileUrl` still requires HTTP(S).
 
 - **Background but no features:** compare each style `source-layer`, filter,
   property name and zoom range with the actual MVT schema. Unsupported style

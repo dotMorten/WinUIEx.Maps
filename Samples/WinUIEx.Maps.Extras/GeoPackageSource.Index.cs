@@ -51,7 +51,9 @@ public sealed partial class GeoPackageSource
         return (geometry, srs, IndexKind.None);
     }
 
-    internal static string IndexPath(string path)
+    /// <summary>Gets the local index file path for the current version of an existing GeoPackage.
+    /// Resolve it before deleting or replacing the package. The index file may not exist.</summary>
+    public static string GetIndexPath(string path)
     {
         var file = new FileInfo(path);
         var wal = new FileInfo(path + "-wal");
@@ -86,7 +88,7 @@ public sealed partial class GeoPackageSource
     {
         get
         {
-            if (FeatureTables.IsEmpty || File.Exists(IndexPath(Path)))
+            if (FeatureTables.IsEmpty || File.Exists(GetIndexPath(Path)))
                 return true;
             using var db = Connect(Path);
             db.Open();
@@ -99,7 +101,7 @@ public sealed partial class GeoPackageSource
     public void BuildIndex(IProgress<string>? progress = null, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        string destination = IndexPath(Path);
+        string destination = GetIndexPath(Path);
         if (FeatureTables.IsEmpty || File.Exists(destination))
             return;
         using var source = Connect(Path);
@@ -128,7 +130,7 @@ public sealed partial class GeoPackageSource
                 transaction.Commit();
             }
             token.ThrowIfCancellationRequested();
-            if (destination != IndexPath(Path))
+            if (destination != GetIndexPath(Path))
                 throw new IOException("The GeoPackage changed while building its spatial index.");
             File.Move(temporary, destination, overwrite: true);
         }

@@ -50,6 +50,9 @@ public sealed class GeoPackageLayer : TileLayerBase
         _readFeatures = mosaic.ReadFeatures;
     }
 
+    /// <summary>Gets the current inline style, or null for imagery.</summary>
+    public string? StyleJson => _style;
+
     /// <summary>Updates the vector style on the UI thread and notifies the map to redraw the layer.
     /// The source must already supply the attributes used by the new style.</summary>
     public void SetStyle(string styleJson)
@@ -61,6 +64,7 @@ public sealed class GeoPackageLayer : TileLayerBase
         ArgumentException.ThrowIfNullOrWhiteSpace(styleJson);
         if (_style == styleJson)
             return;
+        VectorStyleJson.Validate(styleJson);
         _style = styleJson;
         NotifyStyleChanged();
     }

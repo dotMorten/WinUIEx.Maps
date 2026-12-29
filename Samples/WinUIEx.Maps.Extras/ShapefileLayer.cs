@@ -8,6 +8,9 @@ public sealed class ShapefileLayer : TileLayerBase
     private readonly VectorFeatureMosaic _mosaic;
     private string _style;
 
+    /// <summary>Gets the current inline vector style.</summary>
+    public string StyleJson => _style;
+
     /// <summary>Creates a styled vector layer from one shapefile.</summary>
     public ShapefileLayer(ShapefileSource source, string style)
         : this([source ?? throw new ArgumentNullException(nameof(source))], style)
@@ -32,6 +35,7 @@ public sealed class ShapefileLayer : TileLayerBase
         ArgumentException.ThrowIfNullOrWhiteSpace(styleJson);
         if (_style == styleJson)
             return;
+        VectorStyleJson.Validate(styleJson);
         _style = styleJson;
         NotifyStyleChanged();
     }

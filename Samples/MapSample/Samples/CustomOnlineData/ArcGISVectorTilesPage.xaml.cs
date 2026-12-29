@@ -69,6 +69,7 @@ public sealed partial class ArcGISVectorTilesPage : Page
             StylePicker.SelectedItem is StyleItem style)
         {
             _layer.StyleUrl = style.Url;
+            Editor.Bind(Map, _layer);
         }
     }
 }

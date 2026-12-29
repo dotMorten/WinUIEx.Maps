@@ -52,7 +52,10 @@ public sealed class ShapefileIndexTests
             File.WriteAllBytes(FileName("dbf"), dbf);
 
             var roads = new ShapefileSource(FileName("shp"), "CLASS");
-            IVectorFeatureSource provider = roads;
+            IVectorStyleSource provider = roads;
+            var style = Assert.ContainsSingle(provider.StyleLayers);
+            Assert.AreEqual("roads", style.Layer);
+            Assert.AreEqual("CLASS", Assert.ContainsSingle(style.Fields));
             CollectionAssert.AreEqual(new[] { "1", "2" }, provider.GetUniqueValues("roads", "CLASS").Values.ToArray());
             Assert.AreEqual("Other", Assert.ContainsSingle(provider.GetUniqueValues("roads", "NAME", "First").Values));
             var source = new VectorFeatureMosaic([roads]);

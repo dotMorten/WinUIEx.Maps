@@ -1,5 +1,6 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.UI.Xaml.Controls;
+using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Devices.Geolocation;
 using WinUIEx.Maps.Extras;
 using WinUIEx.Maps.Rendering;
@@ -24,15 +25,19 @@ public sealed class VectorRenderingTests : MapControlTestHost
             var layer = new GeoPackageLayer(source, GeoPackagePolygonTests.Style) { FadeDuration = TimeSpan.Zero };
             map.Layers.Add(layer);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-            var frame = await map.CaptureRenderedFrameAsync(timeout.Token);
+            using var bitmap = await map.CaptureMapAsync(timeout.Token);
+            Assert.AreEqual(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, bitmap.BitmapPixelFormat);
+            Assert.AreEqual(Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied, bitmap.BitmapAlphaMode);
+            var data = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4];
+            bitmap.CopyToBuffer(data.AsBuffer());
             var session = layer.CreateSnapshot().Acquisition;
             var reduced = await Task.Run(() => session.GetVectorTileAsync(new(6, 32, 32), timeout.Token));
             Assert.HasCount(4, reduced.Features.Features.Single().Polygons.Single().Rings.Single().Points);
             foreach (int offset in new[] { -2, 0, 2 })
             {
-                int pixel = (frame.Height / 2 * frame.Width + frame.Width / 2 + offset) * 4;
-                Assert.AreEqual((byte)255, frame.Pixels.Span[pixel + 2]);
-                Assert.AreEqual((byte)0, frame.Pixels.Span[pixel + 1]);
+                int pixel = (bitmap.PixelHeight / 2 * bitmap.PixelWidth + bitmap.PixelWidth / 2 + offset) * 4;
+                Assert.AreEqual((byte)255, data[pixel + 2]);
+                Assert.AreEqual((byte)0, data[pixel + 1]);
                 var hit = await map.IdentifyAsync(new(map.ActualWidth / 2 + offset, map.ActualHeight / 2), 0, timeout.Token);
                 Assert.IsNotNull(hit);
                 Assert.AreSame(layer, hit.Value.Layer);
@@ -57,7 +62,7 @@ public sealed class VectorRenderingTests : MapControlTestHost
     public async Task GeoPackageStyleChangeRedrawsAttachedLayer()
     {
         string path = await Task.Run(GeoPackageIndexTests.CreatePackage);
-        string index = GeoPackageSource.IndexPath(path);
+        string index = GeoPackageSource.GetIndexPath(path);
         try
         {
             var source = await Task.Run(() =>
@@ -83,6 +88,10 @@ public sealed class VectorRenderingTests : MapControlTestHost
             Assert.IsNotEmpty(ConnectedComponentAnalyzer.Find(before,
                 ConnectedComponentAnalyzer.Near(255, 0, 0, tolerance: 4), minimumPixelCount: 500));
             var initial = layer.CreateSnapshot();
+            Assert.Throws<System.Text.Json.JsonException>(() => layer.SetStyle("{"));
+            Assert.Throws<InvalidDataException>(() => layer.SetStyle("""{"version":7,"layers":[]}"""));
+            Assert.AreEqual(red, layer.StyleJson);
+            Assert.AreSame(initial.Acquisition, layer.CreateSnapshot().Acquisition);
             layer.SetStyle(red);
             Assert.AreSame(initial.Acquisition, layer.CreateSnapshot().Acquisition);
             layer.SetStyle(red.Replace("#ff0000", "#0000ff").Replace("#eeeeee", "#222222").Replace("#000000", "#ffffff"));

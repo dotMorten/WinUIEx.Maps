@@ -190,16 +190,16 @@ public class TileLayer : MapLayer
         nameof(TileUrl), typeof(string), string.Empty);
 
     /// <summary>
-    /// Gets or sets the optional HTTP or HTTPS Mapbox Style Specification URL.
+    /// Gets or sets the optional HTTP, HTTPS or local file URI of a Mapbox style.
     /// </summary>
     /// <value>
     /// <see langword="null"/> for raster tiles; otherwise, a style URL for the vector PBF
     /// template in <see cref="TileUrl"/>.
     /// </value>
     /// <remarks>
-    /// The style may reference sprite and glyph resources by relative or absolute HTTP(S)
-    /// URLs. Changing the URL creates a new immutable acquisition session and cache
-    /// generation.
+    /// Local styles may reference local sprite and glyph files or HTTP(S) resources.
+    /// Remote styles cannot reference local files.
+    /// Files are not watched; use a different URI to apply a revised style.
     /// </remarks>
     public string? StyleUrl
     {
@@ -770,7 +770,7 @@ public class TileLayer : MapLayer
         if (!IsValidStyleUrl(value))
         {
             throw new ArgumentException(
-                "StyleUrl must be null or an absolute HTTP/HTTPS URL.",
+                "StyleUrl must be null or an absolute HTTP, HTTPS or local file URI.",
                 nameof(value));
         }
     }
@@ -778,7 +778,12 @@ public class TileLayer : MapLayer
     private static bool IsValidStyleUrl(string? value) =>
         value is null ||
         (Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) &&
-         (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps));
+         (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps ||
+          (value.StartsWith("file:///", StringComparison.OrdinalIgnoreCase) && IsLocalStyleFile(uri))));
+
+    internal static bool IsLocalStyleFile(Uri uri) =>
+        uri.IsFile && !uri.IsUnc && uri.Host.Length == 0 && Path.IsPathFullyQualified(uri.LocalPath) &&
+        !uri.LocalPath.StartsWith(@"\\", StringComparison.Ordinal);
 
     private static void ValidateBounds(TileLayerBounds value)
     {

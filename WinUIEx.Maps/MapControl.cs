@@ -11,8 +11,11 @@ using WinUIEx.Maps.Automation.Peers;
 using WinUIEx.Maps.Localization;
 using System.Collections.Specialized;
 using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Devices.Geolocation;
 using Windows.Foundation;
+using Windows.Graphics.Imaging;
 
 namespace WinUIEx.Maps;
 
@@ -175,6 +178,21 @@ public sealed partial class MapControl : Control
     internal bool RuntimeResourcesReleased => _runtimeResourcesReleased;
 
     internal bool RendererHasDeviceResources => _renderer.HasDeviceResources;
+
+    /// <summary>Captures the rendered map surface, excluding XAML overlays and controls.</summary>
+    /// <remarks>Waits for pending tile work and a completed frame. The caller must dispose
+    /// the returned premultiplied BGRA bitmap. Include the required map attribution when
+    /// sharing a capture.</remarks>
+    public async Task<SoftwareBitmap> CaptureMapAsync(CancellationToken cancellationToken = default)
+    {
+        var frame = await CaptureRenderedFrameAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!MemoryMarshal.TryGetArray(frame.Pixels, out var pixels))
+            pixels = new ArraySegment<byte>(frame.Pixels.ToArray());
+        return SoftwareBitmap.CreateCopyFromBuffer(
+            pixels.Array!.AsBuffer(pixels.Offset, pixels.Count),
+            BitmapPixelFormat.Bgra8, frame.Width, frame.Height, BitmapAlphaMode.Premultiplied);
+    }
 
     /// <summary>
     /// Waits for the current tile wave and renderer uploads, then reads back only the map

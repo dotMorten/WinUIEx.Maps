@@ -4,10 +4,14 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:MapSample.Samples.CustomLocalData"
+    xmlns:editor="using:MapSample.Samples.StyleEditor"
     xmlns:map="using:WinUIEx.Maps">
     <Grid RowDefinitions="Auto,*">
         <StackPanel Margin="32,0,32,16" Spacing="8">
-            <TextBlock x:Name="Description" TextWrapping="Wrap" Text="New York OpenStreetMap data from BBBike. Local streets, buildings and land use at zoom 14 and up." />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                <TextBlock x:Name="Description" TextWrapping="Wrap" Text="New York OpenStreetMap data from BBBike. Local streets, buildings and land use at zoom 14 and up." />
+                <editor:StyleButton x:Name="Editor" Grid.Column="1" />
+            </Grid>
             <local:DownloadPanel x:Name="Downloads" />
         </StackPanel>
         <Grid Grid.Row="1" Margin="32,0,32,32">

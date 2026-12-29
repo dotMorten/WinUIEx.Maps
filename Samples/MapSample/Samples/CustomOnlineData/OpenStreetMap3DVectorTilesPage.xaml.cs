@@ -18,7 +18,9 @@ public sealed partial class OpenStreetMap3DVectorTilesPage : Page
         Map.ZoomLevel = 16;
         Map.Pitch = 55;
         Map.Heading = 20;
-        Map.Layers.Add(CreateLayer());
+        var layer = CreateLayer();
+        Map.Layers.Add(layer);
+        Editor.Bind(Map, layer);
     }
 
     internal static TileLayer CreateLayer() => new(

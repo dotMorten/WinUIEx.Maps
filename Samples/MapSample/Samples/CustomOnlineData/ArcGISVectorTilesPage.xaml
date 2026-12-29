@@ -5,10 +5,11 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:map="using:WinUIEx.Maps"
     xmlns:local="using:MapSample.Samples.CustomOnlineData"
+    xmlns:editor="using:MapSample.Samples.StyleEditor"
     Loaded="Page_Loaded">
 
     <Grid RowDefinitions="Auto,Auto,*">
-        <Grid Margin="32,24,32,16" ColumnDefinitions="*,Auto" ColumnSpacing="24">
+        <Grid Margin="32,24,32,16" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="16">
             <StackPanel Spacing="4">
                 <TextBlock
                     AutomationProperties.AutomationId="ArcGISVectorTilesPage"
@@ -31,6 +32,7 @@
                     </DataTemplate>
                 </ComboBox.ItemTemplate>
             </ComboBox>
+            <editor:StyleButton x:Name="Editor" Grid.Column="2" VerticalAlignment="Top" />
         </Grid>
         <InfoBar
             x:Name="LoadError"

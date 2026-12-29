@@ -710,6 +710,45 @@ public sealed class TileLayerTests
     }
 
     [TestMethod]
+    public async Task LocalStyleUriLoadsBoundedJsonWithoutAllowingFileTiles()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"map style {Guid.NewGuid():N}.json");
+        string url = new Uri(path).AbsoluteUri;
+        TileLayer.ValidateStyleUrl(url);
+        Assert.Throws<ArgumentException>(() => TileLayer.ValidateTileUrl(url));
+        Assert.Throws<ArgumentException>(() => TileLayer.ValidateStyleUrl(path));
+        Assert.Throws<ArgumentException>(() => TileLayer.ValidateStyleUrl("file://server/share/style.json"));
+        var headers = new CustomRequestHeaders(new Dictionary<string, string>(), url);
+        try
+        {
+            await File.WriteAllTextAsync(path, """
+                {"version":8,"layers":[{"id":"water","type":"fill","source-layer":"water","paint":{"fill-color":"#2277bb"}}]}
+                """, Encoding.UTF8);
+            var assets = await new CustomVectorStyleProvider(url, headers).GetAssetsAsync(default);
+            Assert.IsNotNull(assets);
+            using (var file = File.OpenWrite(path))
+                file.SetLength(4 * 1024 * 1024 + 1);
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                new CustomVectorStyleProvider(url, headers).GetAssetsAsync(default));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [TestMethod]
+    public void RemoteStylesCannotReadFilesAndLocalStylesCannotSelectNetworkShares()
+    {
+        Assert.Throws<InvalidDataException>(() => CustomVectorStyleProvider.GetResourceUrls(
+            """{"sprite":"file:///C:/icons"}"""u8.ToArray(), new Uri("https://example.com/style.json")));
+        Assert.Throws<InvalidDataException>(() => CustomVectorStyleProvider.GetResourceUrls(
+            """{"glyphs":"file:///C:/fonts/{range}.pbf"}"""u8.ToArray(), new Uri("https://example.com/style.json")));
+        Assert.Throws<InvalidDataException>(() => CustomVectorStyleProvider.GetResourceUrls(
+            """{"glyphs":"file://server/share/{range}.pbf"}"""u8.ToArray(), new Uri("file:///C:/style.json")));
+    }
+
+    [TestMethod]
     public void CustomVectorStyleResolvesRelativeSpriteAndGlyphUrls()
     {
         byte[] styleJson = Encoding.UTF8.GetBytes(

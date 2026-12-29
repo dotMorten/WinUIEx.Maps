@@ -28,6 +28,7 @@ public sealed partial class NewYorkView : UserControl
             token => OpenAsync(path, mbTiles, token),
             () =>
             {
+                Editor.Clear();
                 AttributesOverlay.Clear();
                 Map.Layers.Clear();
                 return Task.Run(() => NewYorkData.DeleteAsync(path));
@@ -46,16 +47,20 @@ public sealed partial class NewYorkView : UserControl
         TileLayerBase layer;
         if (mbTiles)
         {
-            layer = new MBTilesLayer(path, NewYorkStyle.Shortbread) { MaxSourceZoom = 14 };
+            var tiles = new MBTilesLayer(path, NewYorkStyle.Shortbread) { MaxSourceZoom = 14 };
+            Editor.Bind(Map, () => tiles.StyleJson, tiles.SetStyle);
+            layer = tiles;
         }
         else
         {
             var source = await Task.Run(() => NewYorkData.OpenGeoPackage(path, status, token));
             token.ThrowIfCancellationRequested();
-            layer = new GeoPackageLayer(source, NewYorkStyle.GeoPackage)
+            var package = new GeoPackageLayer(source, NewYorkStyle.GeoPackage)
             {
                 TileSize = 512, MinSourceZoom = 13, MinZoom = 14, MaxSourceZoom = 20,
             };
+            Editor.Bind(Map, () => package.StyleJson!, package.SetStyle, () => [source]);
+            layer = package;
         }
         layer.FadeDuration = TimeSpan.Zero;
         layer.Attribution = "© OpenStreetMap contributors";

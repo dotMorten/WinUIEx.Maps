@@ -3,15 +3,28 @@ using System.Collections.Immutable;
 
 namespace WinUIEx.Maps.Extras;
 
-internal interface IVectorFeatureSource
+/// <summary>Describes the attributes available to vector styles on a local feature source.</summary>
+public interface IVectorStyleSource
+{
+    /// <summary>Gets the selected source layers and the fields included in their rendered features.
+    /// This is not a catalog of every column in the underlying file.</summary>
+    IEnumerable<(string Layer, ImmutableArray<string> Fields)> StyleLayers { get; }
+
+    /// <summary>Maximum number of distinct values returned per page.</summary>
+    const int PageSize = 200;
+
+    /// <summary>Reads distinct style strings on a worker thread. Start with a null
+    /// <paramref name="after"/> and pass back NextAfter until it is null.</summary>
+    (ImmutableArray<string> Values, string? NextAfter) GetUniqueValues(string layer, string field,
+        string? after = null, CancellationToken token = default);
+}
+
+internal interface IVectorFeatureSource : IVectorStyleSource
 {
     TileLayerBounds Bounds { get; }
     void RegisterSources(ConcurrentDictionary<string, IVectorFeatureSource> sources);
     void ReadTile(TileRequest request, VectorTileBuilder builder, CancellationToken token);
     ValueTask ReadFeatures(FeatureRequest request, CancellationToken token);
-    (ImmutableArray<string> Values, string? NextAfter) GetUniqueValues(string layer, string field,
-        string? after = null, CancellationToken token = default);
-    const int PageSize = 200;
 }
 
 internal sealed class VectorFeatureMosaic

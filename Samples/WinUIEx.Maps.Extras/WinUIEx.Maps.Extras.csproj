@@ -15,7 +15,6 @@
     <ProjectReference Include="..\..\WinUIEx.Maps\WinUIEx.Maps.csproj" Condition="'$(MapsPackageVersion)' == ''" />
     <PackageReference Include="WinUIEx.Maps" Version="[$(MapsPackageVersion)]" Condition="'$(MapsPackageVersion)' != ''" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
-    <InternalsVisibleTo Include="MapSample" />
     <InternalsVisibleTo Include="WinUIEx.Maps.Tests" />
     <InternalsVisibleTo Include="WinUIEx.Maps.Benchmarks" />
   </ItemGroup>

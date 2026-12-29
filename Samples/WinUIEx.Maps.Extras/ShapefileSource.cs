@@ -24,6 +24,12 @@ public sealed class ShapefileSource : IVectorFeatureSource
     /// <summary>Gets the geographic extent padded to include features on tile edges.</summary>
     public TileLayerBounds Bounds { get; }
 
+    /// <inheritdoc/>
+    public IEnumerable<(string Layer, ImmutableArray<string> Fields)> StyleLayers
+    {
+        get { yield return (_layer, _field is null ? [] : [_field]); }
+    }
+
     /// <summary>Opens a .shp file and reads its companion indexes and optional style field. Call on a worker thread.</summary>
     public ShapefileSource(string path, string? field = null, CancellationToken token = default)
     {

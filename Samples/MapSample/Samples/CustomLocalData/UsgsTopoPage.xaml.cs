@@ -20,6 +20,7 @@ public sealed partial class UsgsTopoPage : Page
 {
     private readonly string _folder = Path.Combine(ApplicationData.Current.LocalCacheFolder.Path, "UsgsTopo");
     private ImmutableArray<GeoPackageSource> _packages = [];
+    private GeoPackageLayer? _layer;
     private ImmutableArray<UsgsProduct> _cache;
     private ImmutableArray<UsgsProduct> _visible = [];
     private readonly DispatcherTimer _viewTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
@@ -177,7 +178,7 @@ public sealed partial class UsgsTopoPage : Page
         var progress = Downloads.Progress(token);
         var packages = await Task.Run(() => UsgsTopo.LoadAsync(products, active, progress, token));
         token.ThrowIfCancellationRequested();
-        var layer = new GeoPackageLayer(packages, UsgsTopo.Style)
+        var layer = new GeoPackageLayer(packages, _layer?.StyleJson ?? UsgsTopo.Style)
         {
             TileSize = 256,
             MinZoom = 10,
@@ -188,8 +189,12 @@ public sealed partial class UsgsTopoPage : Page
             AttributionLink = new Uri("https://www.usgs.gov/tools/download-data-maps-national-map"),
         };
         AttributesOverlay.Clear();
+        _layer = layer;
         if (_packages.IsEmpty)
+        {
             Map.Layers.Add(layer);
+            Editor.Bind(Map, () => _layer.StyleJson!, json => _layer.SetStyle(json), () => [.. _packages]);
+        }
         else
             Map.Layers[0] = layer;
         _packages = packages;
@@ -198,8 +203,10 @@ public sealed partial class UsgsTopoPage : Page
 
     private async Task DeleteAsync()
     {
+        Editor.Clear();
         AttributesOverlay.Clear();
         Map.Layers.Clear();
+        _layer = null;
         _packages = [];
         _cache = default;
         var visible = _visible;

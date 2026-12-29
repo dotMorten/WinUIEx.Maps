@@ -32,7 +32,10 @@ internal sealed class HandlerTileAcquisitionSession : RasterTileAcquisitionSessi
             _style = new(() =>
             {
                 string identity = Guid.NewGuid().ToString("N");
-                return new VectorStyleAssets(identity, VectorStyle.ParseCustom(Encoding.UTF8.GetBytes(styleJson)),
+                byte[] json = Encoding.UTF8.GetBytes(styleJson);
+                var style = VectorStyle.ParseCustom(json);
+                VectorStyleCompatibility.Report(-1, json, style);
+                return new VectorStyleAssets(identity, style,
                     new VectorSpriteAtlas(identity, VectorSpriteAtlas.ParseIndex("{}"u8.ToArray()), [0, 0, 0, 0], 1, 1),
                     new VectorGlyphAtlas(identity, new SystemFontGlyphProvider()));
             });
