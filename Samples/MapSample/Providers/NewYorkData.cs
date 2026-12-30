@@ -8,7 +8,7 @@ using WinUIEx.Maps.Extras;
 
 namespace MapSample.Providers;
 
-internal static class NewYorkData
+internal static partial class NewYorkData
 {
     private const string GeoPackageUrl = "https://data.bbbike.org/osm/geopackage/region/north-america/us/new-york/new-york.osm.geopackage.zip";
     private const string MBTilesUrl = "https://data.bbbike.org/osm/mbtiles/region/north-america/us/new-york/new-york.osm.mbtiles-shortbread.zip";
@@ -67,7 +67,11 @@ internal static class NewYorkData
         // Route relations repeat entire networks in every intersecting tile. Draw their
         // individual ways instead, and omit the unstyled nodes and relation collections.
         return catalog.SelectTables([
-            new("multipolygons", Attributes: ["landuse", "natural", "leisure", "amenity", "building", "aeroway", "boundary"]) { MinimumSize = 0.5 },
+            new("multipolygons", Attributes: ["landuse", "natural", "leisure", "amenity", "building", "aeroway", "boundary"])
+            {
+                MinimumSize = 0.5,
+                ComputedAttributes = [new("height", "other_tags", ExtractBuildingHeight)],
+            },
             new("lines", Attributes: ["highway", "waterway", "railway", "name"]) { MinimumSize = 0.5 },
         ], token: token);
     }

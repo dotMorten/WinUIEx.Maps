@@ -74,6 +74,12 @@ decorations, and common advanced line and symbol properties. Unsupported layer t
 properties, or expressions are skipped rather than treated as full Mapbox compatibility.
 Test every style used by the application.
 
+Use `["to-number", ["get", "height"], 0]` to convert a numeric string such as
+`"45.8"` to a number. Unlike `number`, which checks the type, `to-number` tries
+each input in order until conversion succeeds. A missing property, `null`, `false`,
+or an empty string converts to zero; `true` converts to one. A string with units
+such as `"45.8 m"` needs preprocessing or a fallback.
+
 Classic `fill-extrusion` layers render depth-tested building roofs and walls using
 meter-based height and base values, color, opacity, patterns, translation, vertical
 gradients, and root style lighting. Labels and icons remain overlays. Terrain, shadows,

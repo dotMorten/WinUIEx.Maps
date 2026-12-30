@@ -58,6 +58,21 @@ public sealed class GeoPackagePolygonTests
     }
 
     [TestMethod]
+    public void MixedFillsPreservePotentialExtrusionsWithoutTessellatingUnstyledPolygons()
+    {
+        var rules = GeoPackageLayer.GetPolygonRules("""
+            {"layers":[
+                {"type":"fill","source-layer":"land","filter":["in","kind","park"]},
+                {"type":"fill-extrusion","source-layer":"land","filter":["!in","building","","no"]}
+            ]}
+            """);
+        Assert.AreEqual(GeoPackageLayer.PolygonAction.Skip, rules("land", [new("kind", "boundary"), new("building", "")]));
+        Assert.AreEqual(GeoPackageLayer.PolygonAction.Prepare, rules("land", [new("kind", "park"), new("building", "no")]));
+        Assert.AreEqual(GeoPackageLayer.PolygonAction.Original, rules("land", [new("kind", "park"), new("building", "yes")]));
+        Assert.AreEqual(GeoPackageLayer.PolygonAction.Original, rules("land", [new("kind", "boundary")]));
+    }
+
+    [TestMethod]
     public async Task OnlyDiscardPolygonsExcludedByEveryLiteralFillFilter()
     {
         string path = CreatePackage(4326, false);

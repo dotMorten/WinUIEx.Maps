@@ -20,6 +20,10 @@ namespace WinUIEx.Maps.Extras;
 public delegate void GeoPackageFeatureVisitor(string table, long id, ReadOnlySpan<byte> geometry,
     ReadOnlySpan<KeyValuePair<string, string>> attributes);
 
+/// <summary>Derives a style attribute from one column. The transform receives a trimmed invariant
+/// string (empty for SQL null) and must be safe to call concurrently on worker threads.</summary>
+public sealed record GeoPackageComputedAttribute(string Name, string Column, Func<string, string> Transform);
+
 /// <summary>Configures which features and attributes to read from a GeoPackage feature table.</summary>
 /// <param name="Table">Table name, also used as the style's source-layer name.</param>
 /// <param name="MinZoom">First source zoom at which to query the table.</param>
@@ -36,6 +40,10 @@ public sealed record GeoPackageTable(string Table, int MinZoom = 0, int FilterBe
     /// <summary>Skip indexed shapes smaller than this many tile pixels in both dimensions.
     /// Leave at zero for points and mixed geometry.</summary>
     public double MinimumSize { get; init; }
+
+    /// <summary>Style attributes appended after <see cref="Attributes"/>. Source columns are not
+    /// exposed unless separately selected. Original feature lookup is unaffected.</summary>
+    public ImmutableArray<GeoPackageComputedAttribute> ComputedAttributes { get; init; } = [];
 }
 
 /// <summary>GeoPackage contents and an optional selection of tables for rendering.</summary>
@@ -70,7 +78,8 @@ public sealed record GeoPackageTable(string Table, int MinZoom = 0, int FilterBe
 public sealed partial class GeoPackageSource : IVectorFeatureSource
 {
     private const double Radius = 6378137;
-    private sealed record Query(GeoPackageTable Layer, string Geometry, int Srs, string Sql, string FilteredSql)
+    private sealed record Query(GeoPackageTable Layer, string Geometry, int Srs, string Sql, string FilteredSql,
+        ImmutableArray<string> Fields)
     {
         // Adjacent packages can have identical table names and row IDs.
         internal string Source { get; } = Guid.NewGuid().ToString("N");
@@ -87,7 +96,7 @@ public sealed partial class GeoPackageSource : IVectorFeatureSource
     internal TileLayerBounds Bounds { get; }
     /// <inheritdoc/>
     public IEnumerable<(string Layer, ImmutableArray<string> Fields)> StyleLayers =>
-        _queries.Select(q => (q.Layer.Table, q.Layer.Attributes.IsDefault ? ImmutableArray<string>.Empty : q.Layer.Attributes));
+        _queries.Select(q => (q.Layer.Table, q.Fields));
     TileLayerBounds IVectorFeatureSource.Bounds => Bounds;
     internal GeoPackageRasterTable? Raster { get; }
 
@@ -188,6 +197,23 @@ public sealed partial class GeoPackageSource : IVectorFeatureSource
             if (!layer.Attributes.IsDefaultOrEmpty)
                 foreach (string name in layer.Attributes)
                     fields += $", f.{Quote(name)}";
+            var names = layer.Attributes.IsDefault ? ImmutableArray<string>.Empty : layer.Attributes;
+            if (!layer.ComputedAttributes.IsDefaultOrEmpty)
+            {
+                var selected = names.ToBuilder();
+                foreach (var attribute in layer.ComputedAttributes)
+                {
+                    ArgumentNullException.ThrowIfNull(attribute);
+                    ArgumentException.ThrowIfNullOrWhiteSpace(attribute.Name);
+                    ArgumentException.ThrowIfNullOrWhiteSpace(attribute.Column);
+                    ArgumentNullException.ThrowIfNull(attribute.Transform);
+                    if (selected.Contains(attribute.Name, StringComparer.OrdinalIgnoreCase))
+                        throw new ArgumentException($"Duplicate style attribute '{attribute.Name}'.", nameof(layers));
+                    fields += $", f.{Quote(attribute.Column)}";
+                    selected.Add(attribute.Name);
+                }
+                names = selected.ToImmutable();
+            }
             if (layer.PolygonBand is { } band)
                 fields += $", f.{Quote(band.Column)}";
             if (kind == IndexKind.None && attachedIndex is null)
@@ -237,7 +263,7 @@ public sealed partial class GeoPackageSource : IVectorFeatureSource
             string filteredSql = sql + filter;
             command.CommandText = filteredSql + " LIMIT 0";
             command.Prepare();
-            queries.Add(new(layer, geometry, srs, sql, filteredSql));
+            queries.Add(new(layer, geometry, srs, sql, filteredSql, names));
         }
         if (!layers.IsDefaultOrEmpty && queries.Count == 0)
             throw new InvalidDataException("No supported feature tables found in the GeoPackage.");
@@ -269,6 +295,12 @@ public sealed partial class GeoPackageSource : IVectorFeatureSource
         if (!FeatureTables.Contains(layer, StringComparer.OrdinalIgnoreCase))
             throw new ArgumentException("Unknown feature table.", nameof(layer));
         ArgumentException.ThrowIfNullOrWhiteSpace(field);
+        var computed = _queries.FirstOrDefault(q => string.Equals(q.Layer.Table, layer,
+            StringComparison.OrdinalIgnoreCase))?.Layer.ComputedAttributes ?? [];
+        GeoPackageComputedAttribute? Resolve(string name) => computed.IsDefaultOrEmpty ? null :
+            computed.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
+        var attribute = Resolve(field);
+        field = attribute?.Column ?? field;
         using var db = Connect(Path);
         db.Open();
         using var command = db.CreateCommand();
@@ -285,17 +317,23 @@ public sealed partial class GeoPackageSource : IVectorFeatureSource
         if (command.ExecuteScalar() is null)
             throw new ArgumentException("Expected a non-geometry attribute column.", nameof(field));
 
-        static string StyleValue(object? value) => Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim() ?? "";
+        static string StyleValue(object? value, GeoPackageComputedAttribute? attribute)
+        {
+            string text = Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim() ?? "";
+            return attribute is null ? text : attribute.Transform(text);
+        }
         string filter = "";
         if (include is not null && filterColumn is not null)
         {
+            var filterAttribute = Resolve(filterColumn);
+            filterColumn = filterAttribute?.Column ?? filterColumn;
             column.Value = filterColumn;
             if (command.ExecuteScalar() is null)
                 throw new ArgumentException("Expected a non-geometry attribute column.", nameof(filterColumn));
-            db.CreateFunction("include_row", (object? value) => include(StyleValue(value)));
+            db.CreateFunction("include_row", (object? value) => include(StyleValue(value, filterAttribute)));
             filter = $" AND include_row(f.{Quote(filterColumn)})";
         }
-        db.CreateFunction<object?, string>("style_value", StyleValue, isDeterministic: true);
+        db.CreateFunction<object?, string>("style_value", value => StyleValue(value, attribute), isDeterministic: true);
         command.Parameters.Clear();
         command.Parameters.AddWithValue("$after", (object?)after ?? DBNull.Value);
         command.CommandText = $"""
@@ -384,17 +422,23 @@ public sealed partial class GeoPackageSource : IVectorFeatureSource
             command.CommandText = request.Zoom < query.Layer.FilterBelowZoom
                 ? query.FilteredSql : query.Sql;
             using var reader = command.ExecuteReader();
-            var attributes = new KeyValuePair<string, string>[reader.FieldCount - (query.Layer.PolygonBand.HasValue ? 3 : 2)];
+            var attributes = new KeyValuePair<string, string>[query.Fields.Length];
+            int directCount = query.Layer.Attributes.IsDefault ? 0 : query.Layer.Attributes.Length;
             while (reader.Read())
             {
                 token.ThrowIfCancellationRequested();
                 if (reader.IsDBNull(1))
                     continue;
                 for (int i = 0; i < attributes.Length; i++)
-                    attributes[i] = new(query.Layer.Attributes[i], reader.IsDBNull(i + 2) ? "" :
+                {
+                    string text = reader.IsDBNull(i + 2) ? "" :
                         reader.GetFieldType(i + 2) == typeof(double)
                             ? reader.GetDouble(i + 2).ToString(CultureInfo.InvariantCulture)
-                            : reader.GetString(i + 2).Trim());
+                            : reader.GetString(i + 2).Trim();
+                    if (i >= directCount)
+                        text = query.Layer.ComputedAttributes[i - directCount].Transform(text);
+                    attributes[i] = new(query.Fields[i], text);
+                }
                 if (visitor is not null)
                 {
                     visitor(query.Layer.Table, reader.GetInt64(0), SQLitePCL.raw.sqlite3_column_blob(reader.Handle, 1), attributes);

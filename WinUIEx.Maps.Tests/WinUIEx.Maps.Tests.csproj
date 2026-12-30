@@ -75,6 +75,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Samples\MapSample\Providers\NewYorkData.Heights.cs" Link="MapSample\Providers\NewYorkData.Heights.cs" />
     <Compile Include="..\Samples\WindowsMapsSample\Models\*.cs" Link="WindowsMapsSample\Models\%(Filename)%(Extension)" />
     <Content Include="..\Samples\WindowsMapsSample\Assets\**\*.svg" Link="Assets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\Samples\WindowsMapsSample\Services\*.cs" Link="WindowsMapsSample\Services\%(Filename)%(Extension)" />

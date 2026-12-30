@@ -18,10 +18,10 @@ namespace WinUIEx.Maps.Extras;
 /// At low zooms, <c>overviewAtZoom</c> can return a pre-opened generalized package or
 /// <see langword="null"/> for normal detail. Reuse the packages across requests. The callback
 /// runs concurrently on workers and must not access XAML.</para>
-/// <para>For fill-only sources, the layer simplifies large single-ring polygons at half a source
-/// pixel and clips them to a buffered tile before tessellation. Holes, translated fills and sources
-/// also used for lines, labels or extrusions bypass this optimization. Ambiguous cuts retain the
-/// uncut ring. When every fill rule uses a literal string <c>in</c> or <c>!in</c> filter, polygons
+/// <para>For fill-only features, the layer simplifies large single-ring polygons at half a source
+/// pixel and clips them to a buffered tile before tessellation. Holes, potential extrusions,
+/// translated fills and sources also used for lines or labels bypass this optimization. Ambiguous cuts retain the
+/// uncut ring. When every fill and extrusion uses a literal string <c>in</c> or <c>!in</c> filter, polygons
 /// matching no rule skip tessellation. These optimizations affect rendering only, not original
 /// feature lookup or <see cref="GeoPackageSource.ReadTileFeatures"/>.</para>
 /// </remarks>
@@ -113,7 +113,7 @@ public sealed class GeoPackageLayer : TileLayerBase
         using var document = JsonDocument.Parse(style);
         HashSet<string> fills = new(StringComparer.Ordinal);
         HashSet<string> other = new(StringComparer.Ordinal);
-        Dictionary<string, List<(string Field, bool Negated, string[] Values)>> filters = new(StringComparer.Ordinal);
+        Dictionary<string, List<(string Field, bool Negated, string[] Values, bool Extrusion)>> filters = new(StringComparer.Ordinal);
         HashSet<string> unrestricted = new(StringComparer.Ordinal);
         if (document.RootElement.ValueKind != JsonValueKind.Object ||
             !document.RootElement.TryGetProperty("layers", out var layers) || layers.ValueKind != JsonValueKind.Array)
@@ -127,44 +127,51 @@ public sealed class GeoPackageLayer : TileLayerBase
                 type.ValueEquals("fill") && (!layer.TryGetProperty("paint", out var paint) ||
                 (paint.ValueKind == JsonValueKind.Object && !paint.TryGetProperty("fill-translate", out _)));
             string name = source.GetString()!;
-            (eligible ? fills : other).Add(name);
-            // Only prune when every fill has a simple, literal string membership test.
+            bool extrusion = type.ValueKind == JsonValueKind.String && type.ValueEquals("fill-extrusion");
+            if (eligible)
+                fills.Add(name);
+            // Only rule out an extrusion with a simple, literal string membership test.
             // Expressions, missing columns and special accessors stay with the renderer.
-            if (!eligible || !layer.TryGetProperty("filter", out var filter) ||
+            if ((!eligible && !extrusion) || !layer.TryGetProperty("filter", out var filter) ||
                 filter.ValueKind != JsonValueKind.Array || filter.GetArrayLength() < 3 ||
                 filter.EnumerateArray().Any(item => item.ValueKind != JsonValueKind.String) ||
                 filter[0].GetString() is not ("in" or "!in") || filter[1].GetString()!.StartsWith('$'))
             {
-                unrestricted.Add(name);
+                (eligible ? unrestricted : other).Add(name);
                 continue;
             }
             if (!filters.TryGetValue(name, out var rules))
                 filters.Add(name, rules = []);
             rules.Add((filter[1].GetString()!, filter[0].ValueEquals("!in"),
-                filter.EnumerateArray().Skip(2).Select(item => item.GetString()!).ToArray()));
+                filter.EnumerateArray().Skip(2).Select(item => item.GetString()!).ToArray(), extrusion));
         }
         fills.ExceptWith(other);
         return (source, attributes) =>
         {
             if (!fills.Contains(source))
                 return PolygonAction.Original;
-            if (unrestricted.Contains(source))
+            if (!filters.TryGetValue(source, out var rules))
                 return PolygonAction.Prepare;
-            foreach (var rule in filters[source])
+            bool prepare = unrestricted.Contains(source);
+            foreach (var rule in rules)
             {
-                bool found = false;
+                if (prepare && !rule.Extrusion)
+                    continue;
+                bool mayMatch = true;
                 foreach (var attribute in attributes)
                 {
                     if (attribute.Key != rule.Field)
                         continue;
-                    found = true;
-                    if (rule.Values.Contains(attribute.Value) != rule.Negated)
-                        return PolygonAction.Prepare;
+                    mayMatch = rule.Values.Contains(attribute.Value) != rule.Negated;
+                    break;
                 }
-                if (!found)
-                    return PolygonAction.Prepare;
+                if (!mayMatch)
+                    continue;
+                if (rule.Extrusion)
+                    return PolygonAction.Original;
+                prepare = true;
             }
-            return PolygonAction.Skip;
+            return prepare ? PolygonAction.Prepare : PolygonAction.Skip;
         };
     }
 

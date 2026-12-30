@@ -18,6 +18,8 @@ public sealed partial class NewYorkView : UserControl
         InitializeComponent();
         if (mbTiles)
             Description.Text = "New York OpenStreetMap data from BBBike. Shortbread vector tiles through source zoom 14.";
+        else
+            Map.Pitch = 45;
         Map.Center = new Geopoint(new BasicGeoposition { Longitude = -73.9857, Latitude = 40.7484 });
         Map.ZoomLevel = 16;
         Map.Tapped += AttributesOverlay.Map_Tapped;

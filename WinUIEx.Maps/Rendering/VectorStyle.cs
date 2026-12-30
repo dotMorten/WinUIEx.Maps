@@ -4941,6 +4941,7 @@ internal enum VectorStyleExpressionOperator
     GreaterThanOrEqual,
     InterpolateLinearOpaqueColor,
     InterpolateExponentialOpaqueColor,
+    ToNumber,
 }
 
 /// <summary>
@@ -6110,6 +6111,7 @@ internal sealed class VectorStyleExpression
             "match" => VectorStyleExpressionOperator.Match,
             "step" => VectorStyleExpressionOperator.Step,
             "to-string" => VectorStyleExpressionOperator.ToString,
+            "to-number" => VectorStyleExpressionOperator.ToNumber,
             "*" => VectorStyleExpressionOperator.Multiply,
             "+" => VectorStyleExpressionOperator.Add,
             "number" => VectorStyleExpressionOperator.Number,
@@ -6117,7 +6119,7 @@ internal sealed class VectorStyleExpression
         };
         return operation is "==" or "!=" or "<" or "<=" or ">" or ">=" or "!" or "all" or "any" or "in" or
             "case" or "coalesce" or "concat" or "match" or "step" or
-            "to-string" or "*" or "+" or "number";
+            "to-string" or "to-number" or "*" or "+" or "number";
     }
 
     private static bool HasValidArgumentCount(
@@ -6140,7 +6142,7 @@ internal sealed class VectorStyleExpression
             VectorStyleExpressionOperator.ToString => count == 1,
             VectorStyleExpressionOperator.Multiply or VectorStyleExpressionOperator.Add =>
                 count >= 2,
-            VectorStyleExpressionOperator.Number => count >= 1,
+            VectorStyleExpressionOperator.Number or VectorStyleExpressionOperator.ToNumber => count >= 1,
             _ => false,
         };
 
@@ -6233,6 +6235,7 @@ internal sealed class VectorStyleExpression
             case VectorStyleExpressionOperator.Add:
                 return TryEvaluateArithmetic(context, variables, out value);
             case VectorStyleExpressionOperator.Number:
+            case VectorStyleExpressionOperator.ToNumber:
                 return TryEvaluateNumber(context, variables, out value);
             default:
                 value = default;
@@ -6561,11 +6564,16 @@ internal sealed class VectorStyleExpression
     {
         foreach (VectorStyleExpression argument in _arguments)
         {
-            if (argument.TryEvaluate(
-                    context,
-                    variables,
-                    out VectorStyleValue candidate) &&
-                candidate.Kind == VectorStyleValueKind.Number)
+            if (!argument.TryEvaluate(context, variables, out VectorStyleValue candidate))
+                continue;
+            if (_operator == VectorStyleExpressionOperator.ToNumber)
+            {
+                if (!candidate.TryConvertToNumber(out double number))
+                    continue;
+                value = VectorStyleValue.FromNumber(number);
+                return true;
+            }
+            if (candidate.Kind == VectorStyleValueKind.Number)
             {
                 value = candidate;
                 return true;
@@ -6846,6 +6854,49 @@ internal readonly record struct VectorStyleValue
     {
         value = NumberValue;
         return Kind == VectorStyleValueKind.Number;
+    }
+
+    internal bool TryConvertToNumber(out double value)
+    {
+        value = 0;
+        switch (Kind)
+        {
+            case VectorStyleValueKind.Null:
+                return true;
+            case VectorStyleValueKind.Boolean:
+                value = BooleanValue ? 1 : 0;
+                return true;
+            case VectorStyleValueKind.Number:
+                value = NumberValue;
+                return double.IsFinite(value);
+            case VectorStyleValueKind.String:
+                break;
+            default:
+                return false;
+        }
+
+        ReadOnlySpan<char> text = StringValue.AsSpan().Trim();
+        if (text.IsEmpty)
+            return true;
+        // The Style Spec also accepts unsigned ECMAScript hex, binary and octal strings.
+        if (text.Length > 2 && text[0] == '0')
+        {
+            int radix = text[1] switch { 'x' or 'X' => 16, 'b' or 'B' => 2, 'o' or 'O' => 8, _ => 0 };
+            if (radix != 0)
+            {
+                foreach (char c in text[2..])
+                {
+                    int digit = char.IsAsciiDigit(c) ? c - '0' : char.IsAsciiHexDigit(c) ? (c | 32) - 'a' + 10 : -1;
+                    if (digit < 0 || digit >= radix)
+                        return false;
+                    value = value * radix + digit;
+                }
+                return double.IsFinite(value);
+            }
+        }
+        return text[^1] != '\0' &&
+            double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) &&
+            double.IsFinite(value);
     }
 
     internal bool EqualsValue(VectorStyleValue other)

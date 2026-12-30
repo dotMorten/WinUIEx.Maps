@@ -9,7 +9,7 @@
     <Grid RowDefinitions="Auto,*">
         <StackPanel Margin="32,0,32,16" Spacing="8">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-                <TextBlock x:Name="Description" TextWrapping="Wrap" Text="New York OpenStreetMap data from BBBike. Local streets, buildings and land use at zoom 14 and up." />
+                <TextBlock x:Name="Description" TextWrapping="Wrap" Text="New York OpenStreetMap data from BBBike at zoom 14 and up. Buildings use mapped heights or estimates of 3 m per level, otherwise 9 m." />
                 <editor:StyleButton x:Name="Editor" Grid.Column="1" />
             </Grid>
             <local:DownloadPanel x:Name="Downloads" />

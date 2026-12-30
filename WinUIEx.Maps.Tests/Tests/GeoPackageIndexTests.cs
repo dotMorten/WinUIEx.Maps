@@ -9,6 +9,56 @@ namespace WinUIEx.Maps.Tests;
 public sealed class GeoPackageIndexTests
 {
     [TestMethod]
+    [DataRow("\"building:levels\"=>\"2\",\"height\"=>\"45.8\"", 45.8)]
+    [DataRow("\"roof:height\"=>\"1\",\"height\"=>\"10 ft\"", 3.048)]
+    [DataRow("\"height\"=>\"unknown\",\"building:levels\"=>\"5\"", 15d)]
+    [DataRow("\"min_height\"=>\"10\",\"height\"=>\"-1\"", 9d)]
+    [DataRow("", 9d)]
+    public void NewYorkBuildingHeightsUseMetersThenLevelsThenDefault(string tags, double expected)
+    {
+        string text = MapSample.Providers.NewYorkData.ExtractBuildingHeight(tags);
+        Assert.AreEqual(expected, double.Parse(text, System.Globalization.CultureInfo.InvariantCulture), 0.000001);
+    }
+
+    [TestMethod]
+    public async Task ComputedAttributesDriveExtrusionsAndStyleValuesWithoutChangingOriginalRecords()
+    {
+        string path = CreatePackage();
+        string index = GeoPackageSource.GetIndexPath(path);
+        try
+        {
+            var catalog = GeoPackageSource.Open(path);
+            catalog.BuildIndex();
+            var source = catalog.SelectTables([new("places", Attributes: ["fid"])
+            {
+                ComputedAttributes = [new("height", "kind", static value => value == "park" ? "45.8" : "9")],
+            }]);
+            Assert.AreSequenceEqual(new[] { "fid", "height" }, Assert.ContainsSingle(source.StyleLayers).Fields);
+            Assert.AreSequenceEqual(new[] { "45.8", "9" }, source.GetUniqueValues("places", "height").Values);
+            var mosaic = new VectorFeatureMosaic([source]);
+            const string style = """
+                {"version":8,"layers":[{"type":"fill-extrusion","source-layer":"places",
+                 "paint":{"fill-extrusion-height":["to-number",["get","height"],9]}}]}
+                """;
+            var session = new HandlerTileAcquisitionSession(mosaic.ReadTile, style, mosaic.Bounds, 256, 0, 18, mosaic.ReadFeatures);
+            var tile = await session.GetVectorTileAsync(new(1, 1, 1), default);
+            var extrusion = Assert.ContainsSingle(tile.StyleAssets.ResolveExtrusions(tile.Features, 16).Extrusions);
+            Assert.AreEqual(45.8, extrusion.Paint.Height);
+            var polygon = tile.Features.Features.Single(f => f.Polygons.Length != 0);
+            Assert.IsFalse(polygon.TryGetProperty("kind", out _));
+            var original = await new MapIdentifyResult(null!, null, polygon).GetFeatureAsync();
+            Assert.IsNotNull(original);
+            Assert.AreEqual("park", original.Attributes["kind"]);
+            Assert.IsFalse(original.Attributes.ContainsKey("height"));
+        }
+        finally
+        {
+            File.Delete(index);
+            File.Delete(path);
+        }
+    }
+
+    [TestMethod]
     public void LocalCrs84IdSupportsIndexedTileVisitorsAndFilteredValues()
     {
         string path = CreatePackage(100000);

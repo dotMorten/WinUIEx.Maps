@@ -2561,6 +2561,25 @@ public sealed class VectorStyleTests
     }
 
     [TestMethod]
+    public void ToNumberConvertsStringAttributesWithoutChangingNumberAssertions()
+    {
+        var feature = CreateFeatures(new VectorTileProperty("height", VectorTileValue.FromString("45.8"))).Features[0];
+        VectorStyleEvaluationContext context = new(feature, 16);
+        AssertExpressionNumber("""["to-number",["get","height"],["var","missing"]]""", context, 45.8);
+        AssertExpressionNumber("""["number",["get","height"],7]""", context, 7);
+        AssertExpressionNumber("""["to-number",["get","missing"],7]""", context, 0);
+        AssertExpressionNumber("""["to-number","45.8 m","1,200","NaN","1e999"," 4.58e1 "]""", context, 45.8);
+        AssertExpressionNumber("""["to-number",["literal",[1]],7]""", context, 7);
+        AssertExpressionNumber("""["to-number",true]""", context, 1);
+        AssertExpressionNumber("""["to-number",false]""", context, 0);
+        AssertExpressionNumber("""["to-number","  ",7]""", context, 0);
+        AssertExpressionNumber("""["+",["to-number","0x10"],["to-number","0b11"],["to-number","0o10"]]""", context, 27);
+        AssertExpressionFails("""["to-number","0b12","Infinity","45ft"]""", context);
+        using JsonDocument document = JsonDocument.Parse("""["to-number"]""");
+        Assert.IsFalse(VectorStyleExpression.TryParse(document.RootElement, out _));
+    }
+
+    [TestMethod]
     public void MembershipStillEvaluatesFailingOperandsAfterAnEarlierMatch()
     {
         VectorStyleEvaluationContext context = new(null, 10);

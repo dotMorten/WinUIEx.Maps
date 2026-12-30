@@ -65,9 +65,14 @@ internal static class NewYorkStyle
             Line("primary" + suffix, roads, major, MainRoad(casing), In(kind, "primary", "primary_link", "trunk", "trunk_link"));
             Line("motorway" + suffix, roads, casing ? "#e9ac77" : "#ffcc88", MainRoad(casing), In(kind, "motorway", "motorway_link"));
         }
-        Add("building", shortbread ? "buildings" : "multipolygons", "fill",
-            new() { ["fill-color"] = "#dcdad6" },
-            shortbread ? null : NotIn("building", "", "no"));
+        if (shortbread)
+            Add("building", "buildings", "fill", new() { ["fill-color"] = "#dcdad6" });
+        else
+            Add("building", "multipolygons", "fill-extrusion", new()
+            {
+                ["fill-extrusion-color"] = "#dcdad6",
+                ["fill-extrusion-height"] = new JsonArray("to-number", new JsonArray("get", "height"), 9),
+            }, NotIn("building", "", "no"));
         Add("street-names", shortbread ? "street_labels" : "lines", "symbol",
             new() { ["text-color"] = "#765d4b", ["text-halo-color"] = "#ffffff", ["text-halo-width"] = 1.5 },
             All(HasText("name"), In(kind, "residential", "unclassified", "tertiary", "secondary", "primary", "trunk", "motorway")),
