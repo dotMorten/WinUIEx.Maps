@@ -183,11 +183,8 @@ Validation should include:
 - Correct resolution of relative tile, style, sprite, and glyph resources.
 - Provider-specific authentication and attribution rules.
 
-The sample application's
-[`ArcGISTileLayer`](../Samples/WinUIEx.Maps.Extras/ArcGISTileLayer.cs) demonstrates this pattern
-for an ArcGIS Vector Tile Service. See the
-[ArcGIS Vector Tile Service REST documentation](https://developers.arcgis.com/rest/services-reference/enterprise/vector-tile-service/)
-for the provider contract.
+See the [ArcGIS vector tile sample](../Samples/WinUIEx.Maps.Extras/ArcGISTileLayer.cs)
+and the [ArcGIS Vector Tile Service REST documentation](https://developers.arcgis.com/rest/services-reference/enterprise/vector-tile-service/).
 
 ## 6. Layer custom vectors over Azure
 
@@ -204,15 +201,13 @@ when no Azure base map is wanted.
 
 ## 7. OpenStreetMap with 3D buildings
 
-The sample application's
-[`OpenStreetMap3DVectorTilesPage`](../Samples/MapSample/Samples/CustomOnlineData/OpenStreetMap3DVectorTilesPage.xaml.cs)
-uses OpenStreetMap data served by [OpenFreeMap](https://openfreemap.org/), with the
-OpenMapTiles schema and Liberty style. It uses the same `TileLayer` infrastructure as the
-other custom vector examples and requires no Azure Maps token.
+Use `TileLayer` with [OpenFreeMap](https://openfreemap.org/) and the Liberty style
+to display OpenStreetMap data with 3D buildings. With `MapStyle.Blank`, no Azure
+Maps token is required.
 
 <img width="642" height="433" alt="Image" src="https://github.com/user-attachments/assets/a4c28949-4bac-467e-83d2-4b1841669a8e" />
 
-Starting with the `Map` control above, configure the source and a tilted Seattle view:
+Starting with the `Map` control above, configure the source:
 
 ```csharp
 
@@ -231,11 +226,13 @@ Map.Layers.Add(new TileLayer(
 });
 ```
 
-The tile template above matches the sample's dated OpenFreeMap dataset. For a deployed
+The tile template above points to a dated OpenFreeMap dataset. For a deployed
 application, discover the current template and source limits from OpenFreeMap's
 [TileJSON metadata](https://tiles.openfreemap.org/planet), following the metadata
 validation guidance above, rather than assuming that dated endpoint is permanent.
 Keep the provider and OpenStreetMap attribution visible.
+
+See the [3D buildings sample](../Samples/MapSample/Samples/CustomOnlineData/OpenStreetMap3DVectorTilesPage.xaml.cs).
 
 ## 8. Supply your own tile data
 
@@ -348,104 +345,13 @@ public sealed class LocalPngLayer(string root) : TileLayerBase
   Other style edits invalidate the layer's tiles. If data
   or request handlers change, call `InvalidateTiles()` instead.
 
-### Reusing the sample providers
-
-Reference [WinUIEx.Maps.Extras](../Samples/WinUIEx.Maps.Extras/WinUIEx.Maps.Extras.csproj)
-and import `WinUIEx.Maps.Extras`. Open files on a worker, then construct the layer
-on the UI thread. For example, given a local file path, geographic bounds and a
-cancellation token:
-
-```csharp
-var roads = await Task.Run(() => GeoPackageSource.Open(path, bounds,
-    [new GeoPackageTable("roads", MinZoom: 10)], token: token), token);
-var style = new VectorStyleBuilder().Line("roads", "roads", "#675c50", 2).Build();
-Map.Layers.Add(new GeoPackageLayer(roads, style) { MinSourceZoom = 10, MinZoom = 10 });
-```
-
-If the contents are unknown, open the catalog first. `FeatureTables` and
-`RasterTables` list names from `gpkg_contents`, not just the selected tables.
-Selection validates the requested data without changing the catalog. For example:
-
-```csharp
-var catalog = await Task.Run(() => GeoPackageSource.Open(path, token: token), token);
-if (catalog.RasterTables.Contains("imagery") && catalog.FeatureTables.Contains("roads"))
-{
-    var source = await Task.Run(() => catalog.SelectTables(
-        [new("roads")], rasterTable: "imagery", token: token), token);
-    Map.Layers.Add(new GeoPackageLayer(source));
-    Map.Layers.Add(new GeoPackageLayer(source, style));
-}
-```
-
-Both layers share one source, with independent visibility and opacity. For imagery
-alone, use `GeoPackageSource.Open(path, rasterTable: "imagery")`. Catalog entries
-may use unsupported projections or grids; listing them does not load tile data.
-
-For a dataset split across adjacent files, use `new GeoPackageLayer(sources, style)`
-to create a vector mosaic. Tiles crossing file boundaries combine features from
-all intersecting files. Use tight bounds for each file to avoid unnecessary reads.
-Feature tables support EPSG:4326, 4269 and 3857, and local IDs whose WKT
-declares OGC CRS84 (longitude, latitude).
-Prefer a GeoPackage R-tree; the NGA geometry index is a fallback. For packages
-without indexes, open the catalog before selecting tables. On a worker thread:
-
-```csharp
-if (!catalog.HasIndex)
-    catalog.BuildIndex(token: token);
-var page = catalog.GetUniqueValues("roads", "class", token: token);
-var source = catalog.SelectTables([new("roads", Attributes: ["class"])], token: token);
-```
-
-`BuildIndex` creates a local SQLite sidecar for missing indexes and leaves the
-package untouched. Without an index, only tables with at most 64 rows and 256 KiB
-of geometry are accepted. `GetUniqueValues` returns up to 200 style strings in
-`Values`; pass `NextAfter` as `after` until it is null. For a logical subset, pass
-a filter column and predicate to filter rows before paging. Custom `TileLayerBase`
-handlers can call `source.ReadTileFeatures` for indexed access to the original
-geometry blobs and selected attributes. Copy any spans needed after the callback
-returns. Set `GeoPackageTable.MinimumSize` only on line or polygon tables when
-subpixel features can be skipped. For fill-only sources, `GeoPackageLayer` automatically
-simplifies large single-ring polygons at half a source pixel and clips them to a
-buffered tile before tessellation. Holes, translated fills and sources also used for
-lines, labels or extrusions bypass this optimization. Ambiguous cuts retain the
-uncut ring. Neither feature lookup nor `ReadTileFeatures` uses the reduced geometry.
-When every style rule for a fill-only source uses a literal string `in` or `!in`
-filter, the layer also skips tessellating polygons that match none of the rules.
-Select only the `Attributes`
-needed for styling points, lines and polygons. Call `SetStyle(styleJson)` on a
-vector `GeoPackageLayer` or `ShapefileLayer` on the UI thread to update an attached
-layer without replacing it. Full attributes and original geometry are
-read on demand for identification. For low zooms, `overviewAtZoom` can return a
-pre-opened generalized package or `null` for normal detail. Reuse the same packages
-across requests; callbacks run concurrently on workers and must not access XAML.
-
-See the [GeoPackage layer](../Samples/WinUIEx.Maps.Extras/GeoPackageLayer.cs),
-[feature reader](../Samples/WinUIEx.Maps.Extras/GeoPackageSource.cs)
-and [raster reader](../Samples/WinUIEx.Maps.Extras/GeoPackageRasterTable.cs) for SQLite
-sources. The [shapefile layer](../Samples/WinUIEx.Maps.Extras/ShapefileLayer.cs) uses
-[SBN/SBX for spatial queries and SHX for record offsets](../Samples/WinUIEx.Maps.Extras/ShapefileIndex.cs).
-`new ShapefileLayer(sources, style)` also supports mosaics. Each file's base
-name identifies its style source layer; record IDs are scoped to the individual file.
-
-For complete examples, see the [Shapefiles sample](../Samples/MapSample/Samples/CustomLocalData/ShapefilePage.xaml.cs)
-and the [GeoPackage sample](../Samples/MapSample/Samples/CustomLocalData/GeoPackagePage.xaml.cs).
-Switch between USGS topographic maps and New York in the dataset picker.
-The GeoPackage, MBTiles, and Shapefiles samples share a download panel. Saved
-data opens automatically. **Delete download** removes the selected dataset after
-confirmation. For USGS topographic maps, these actions apply to quadrangles in
-the current view, so panning can reveal other saved maps or areas to download.
-The [New York view](../Samples/MapSample/Samples/CustomLocalData/NewYorkView.xaml.cs)
-downloads BBBike's OpenStreetMap extract once and reopens the local GeoPackage
-on subsequent visits. It uses detail data at zoom 14 and above, without an overview.
-
-For prebuilt vector tiles, use `new MBTilesLayer(path, styleJson) { MaxSourceZoom = 14 }`
-with the zoom limits and style appropriate to your archive. The MBTiles
-sample uses BBBike's Shortbread schema. The layer reads standard TMS rows from
-SQLite, decompresses gzip if needed, and passes MVT to the same decoder as online
-tiles. Identification is limited to the geometry and attributes encoded in the tile.
-
 For optional on-demand lookup of source records by ID, see
 [Implement a queryable TileLayerBase](identify.md#implement-a-queryable-tilelayerbase).
+
+Sample providers (not included in the SDK):
+[GeoPackage](../Samples/WinUIEx.Maps.Extras/GeoPackageLayer.cs),
+[shapefile](../Samples/WinUIEx.Maps.Extras/ShapefileSource.cs), and
+[MBTiles](../Samples/WinUIEx.Maps.Extras/MBTilesLayer.cs).
 
 ## Troubleshooting
 

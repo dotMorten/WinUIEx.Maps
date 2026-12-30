@@ -9,28 +9,129 @@ namespace WinUIEx.Maps.Tests;
 public sealed class ShapefileIndexTests
 {
     [TestMethod]
+    public void BuildIndexPreservesNullOrdinalsAndSplitsLargeBins()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            string path = Path.Combine(folder.FullName, "points.shp");
+            string sbn = Path.ChangeExtension(path, ".sbn"), sbx = Path.ChangeExtension(path, ".sbx");
+            var (shp, shx) = WritePoints(path);
+            File.WriteAllText(Path.ChangeExtension(path, ".prj"), "GEOGCS[\"GCS_WGS_1984\"");
+            File.WriteAllBytes(sbn, [42]);
+            Assert.IsFalse(ShapefileSource.HasIndex(path));
+            StringAssert.Contains(Assert.Throws<InvalidDataException>(() => new ShapefileSource(path)).Message,
+                nameof(ShapefileSource.BuildIndex));
+            ShapefileSource.BuildIndex(path);
+            Assert.IsTrue(ShapefileSource.HasIndex(path));
+            var index = new ShapefileIndex(shx, File.ReadAllBytes(sbn), File.ReadAllBytes(sbx), shp.Length, default);
+            Assert.AreEqual(202, index.Query(TileLayerBounds.World, default).Count);
+            Assert.AreEqual(202, Assert.ContainsSingle(index.Query(new(9, -1, 11, 1), default)).Ordinal);
+            Assert.HasCount(201, index.Query(new(-11, -1, -9, 1), default));
+            Assert.IsEmpty(index.Query(new(-1, -1, 1, 1), default));
+            CollectionAssert.AreEqual(shp, File.ReadAllBytes(path));
+            CollectionAssert.AreEqual(shx, File.ReadAllBytes(Path.ChangeExtension(path, ".shx")));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void RebuildPreservesBothFilesOnCancellationAndSecondRenameFailure()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            string path = Path.Combine(folder.FullName, "points.shp");
+            string sbn = Path.ChangeExtension(path, ".sbn"), sbx = Path.ChangeExtension(path, ".sbx");
+            WritePoints(path);
+            File.WriteAllBytes(sbn, [1]);
+            File.WriteAllBytes(sbx, [2]);
+            using var cancel = new CancellationTokenSource();
+            Assert.Throws<OperationCanceledException>(() =>
+                ShapefileSource.BuildIndex(path, new CancelOnProgress(cancel), cancel.Token));
+            CollectionAssert.AreEqual(new byte[] { 1 }, File.ReadAllBytes(sbn));
+            CollectionAssert.AreEqual(new byte[] { 2 }, File.ReadAllBytes(sbx));
+            using (File.OpenRead(sbx))
+                Assert.Throws<UnauthorizedAccessException>(() => ShapefileSource.BuildIndex(path));
+            CollectionAssert.AreEqual(new byte[] { 1 }, File.ReadAllBytes(sbn));
+            CollectionAssert.AreEqual(new byte[] { 2 }, File.ReadAllBytes(sbx));
+            Assert.HasCount(4, folder.GetFiles());
+            ShapefileSource.BuildIndex(path);
+            Assert.IsGreaterThan(100L, new FileInfo(sbn).Length);
+            Assert.IsGreaterThan(100L, new FileInfo(sbx).Length);
+            Assert.HasCount(4, folder.GetFiles());
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    private sealed class CancelOnProgress(CancellationTokenSource cancel) : IProgress<string>
+    {
+        public void Report(string value) => cancel.Cancel();
+    }
+
+    private static (byte[] Shp, byte[] Shx) WritePoints(string path)
+    {
+        byte[] shp = new byte[100 + 12 + 202 * 28], shx = new byte[100 + 203 * 8];
+        foreach (byte[] file in new[] { shp, shx })
+        {
+            WriteInt32BigEndian(file, 9994);
+            WriteInt32BigEndian(file.AsSpan(24), file.Length / 2);
+            WriteInt32LittleEndian(file.AsSpan(28), 1000);
+            WriteInt32LittleEndian(file.AsSpan(32), 1);
+            WriteDoubleLittleEndian(file.AsSpan(36), -10);
+            WriteDoubleLittleEndian(file.AsSpan(52), 10);
+        }
+        int offset = 100;
+        for (int i = 0; i < 203; i++)
+        {
+            int words = i == 0 ? 2 : 10;
+            WriteInt32BigEndian(shx.AsSpan(100 + 8 * i), offset / 2);
+            WriteInt32BigEndian(shx.AsSpan(104 + 8 * i), words);
+            WriteInt32BigEndian(shp.AsSpan(offset), i + 1);
+            WriteInt32BigEndian(shp.AsSpan(offset + 4), words);
+            if (i != 0)
+            {
+                WriteInt32LittleEndian(shp.AsSpan(offset + 8), 1);
+                WriteDoubleLittleEndian(shp.AsSpan(offset + 12), i == 202 ? 10 : -10);
+            }
+            offset += 8 + 2 * words;
+        }
+        File.WriteAllBytes(path, shp);
+        File.WriteAllBytes(Path.ChangeExtension(path, ".shx"), shx);
+        return (shp, shx);
+    }
+
+    [TestMethod]
     public async Task QueryReadsOriginalShapeAndMatchingDbfRowByOrdinal()
     {
         var folder = Directory.CreateTempSubdirectory();
         string FileName(string extension) => Path.Combine(folder.FullName, "roads." + extension);
         try
         {
-            var (shx, sbn, sbx) = CreateIndexes();
+            var (shx, _, _) = CreateIndexes();
             WriteInt32BigEndian(shx.AsSpan(112), 40);
             File.WriteAllBytes(FileName("shx"), shx);
-            File.WriteAllBytes(FileName("sbn"), sbn);
-            File.WriteAllBytes(FileName("sbx"), sbx);
             File.WriteAllText(FileName("prj"), "GEOGCS[\"GCS_WGS_1984\"");
             byte[] shp = new byte[276];
             WriteInt32BigEndian(shp, 9994);
             WriteInt32BigEndian(shp.AsSpan(24), shp.Length / 2);
             WriteInt32LittleEndian(shp.AsSpan(32), 3);
+            WriteDoubleLittleEndian(shp.AsSpan(36), -11);
+            WriteDoubleLittleEndian(shp.AsSpan(52), 11);
             for (int i = 0; i < 2; i++)
             {
                 int start = 100 + i * 88;
                 WriteInt32BigEndian(shp.AsSpan(start), i + 1);
                 WriteInt32BigEndian(shp.AsSpan(start + 4), 40);
                 WriteInt32LittleEndian(shp.AsSpan(start + 8), 3);
+                WriteDoubleLittleEndian(shp.AsSpan(start + 12), -10d - i);
+                WriteDoubleLittleEndian(shp.AsSpan(start + 28), 10d + i);
                 WriteInt32LittleEndian(shp.AsSpan(start + 44), 1);
                 WriteInt32LittleEndian(shp.AsSpan(start + 48), 2);
                 WriteDoubleLittleEndian(shp.AsSpan(start + 56), -10d - i);
@@ -51,6 +152,7 @@ public sealed class ShapefileIndexTests
             "  1First  2Other"u8.CopyTo(dbf.AsSpan(97));
             File.WriteAllBytes(FileName("dbf"), dbf);
 
+            ShapefileSource.BuildIndex(FileName("shp"));
             var roads = new ShapefileSource(FileName("shp"), "CLASS");
             IVectorStyleSource provider = roads;
             var style = Assert.ContainsSingle(provider.StyleLayers);

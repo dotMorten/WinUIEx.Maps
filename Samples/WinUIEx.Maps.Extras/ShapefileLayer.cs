@@ -3,6 +3,13 @@ using System.Collections.Immutable;
 namespace WinUIEx.Maps.Extras;
 
 /// <summary>Displays geographic shapefiles using file names without extensions as style source layers.</summary>
+/// <remarks>
+/// <para>Open each <see cref="ShapefileSource"/> on a worker thread, then create the layer on the
+/// UI thread. Pass multiple sources for a mosaic. Record numbers are scoped to each file, so
+/// adjacent files can share a style and have overlapping record numbers.</para>
+/// <para>Call <see cref="SetStyle"/> on the UI thread to update an attached layer without replacing it.
+/// The source must already supply the DBF field used by the new style.</para>
+/// </remarks>
 public sealed class ShapefileLayer : TileLayerBase
 {
     private readonly VectorFeatureMosaic _mosaic;

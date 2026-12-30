@@ -5,6 +5,16 @@ using System.IO.Compression;
 namespace WinUIEx.Maps.Extras;
 
 /// <summary>Displays raw or gzip-compressed Mapbox vector tiles from a local MBTiles database.</summary>
+/// <remarks>
+/// <para>Use a style matching the archive's source layers and set the source zoom limits from
+/// its metadata. For example, for an archive with a maximum zoom of 14:</para>
+/// <code language="csharp">
+/// Map.Layers.Add(new MBTilesLayer(path, styleJson) { MaxSourceZoom = 14 });
+/// </code>
+/// <para>The layer reads standard TMS rows from SQLite, decompresses gzip when needed and passes
+/// the result to the same vector tile decoder used for online tiles. Identification can return
+/// tile attributes but cannot retrieve the original source records or their full geometry.</para>
+/// </remarks>
 public sealed class MBTilesLayer : TileLayerBase
 {
     private readonly string _path;

@@ -49,10 +49,9 @@ Match builder layer names to style `source-layer`. Call `AddPoint` per point,
 `AddLine` per line part and `AddPolygon` per exterior with its holes following it.
 Call protected `InvalidateTiles()` on the UI thread when data or style changes.
 
-These providers are **sample code**, not package types. For shapefiles, the
-SBN/SBX index finds candidates; SHX locates their records, not their geography.
+[Handler and geometry guide](../../../docs/custom-vector-tiles.md#8-supply-your-own-tile-data)
 
-[Handler and geometry guide](../../../docs/custom-vector-tiles.md#8-supply-your-own-tile-data) |
+Sample code (not package types):
 [GeoPackage provider](../../../Samples/WinUIEx.Maps.Extras/GeoPackageSource.cs), [layer](../../../Samples/WinUIEx.Maps.Extras/GeoPackageLayer.cs) and [page](../../../Samples/MapSample/Samples/CustomLocalData/UsgsTopoPage.xaml.cs) |
 [Shapefile provider](../../../Samples/WinUIEx.Maps.Extras/ShapefileSource.cs), [layer](../../../Samples/WinUIEx.Maps.Extras/ShapefileLayer.cs) and [page](../../../Samples/MapSample/Samples/CustomLocalData/ShapefilePage.xaml.cs) |
 [Style builder](../../../Samples/WinUIEx.Maps.Extras/VectorStyleBuilder.cs)

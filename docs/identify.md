@@ -76,8 +76,6 @@ even across tile boundaries. Without keys, separate tile records stay distinct.
   source layer can be grouped as one multipart feature within a tile.
 - `MapFeature.Geometry` contains original geometry when available. **Tile-only
   features return null for geometry** because a tile can contain clipped or simplified parts.
-  The OpenStreetMap sample exposes the tile attributes, not a lookup service
-  for the original OpenStreetMap objects.
 
 ## Request original records on demand
 
@@ -152,10 +150,8 @@ do not capture the layer.
 Use stable keys for the lifetime of outstanding hits; do not reuse an ordinal
 for a different record after replacing a file.
 
-The [GeoPackage provider](../Samples/WinUIEx.Maps.Extras/GeoPackageSource.cs)
-uses parameterized `rowid IN (...)` batches per file and table. The
-[Shapefile provider](../Samples/WinUIEx.Maps.Extras/ShapefileSource.cs) seeks to
-the matching SHX and DBF records. Both bypass tile simplification and clipping.
+Sample providers: [GeoPackage](../Samples/WinUIEx.Maps.Extras/GeoPackageSource.cs)
+and [shapefile](../Samples/WinUIEx.Maps.Extras/ShapefileSource.cs).
 
 ## Keep pointer queries responsive
 
@@ -193,8 +189,6 @@ pixels. A camera or layer change can invalidate an in-flight result; during
 tile replacement or fades the reconstructed coverage can differ from the
 last displayed frame.
 
-Try **Interaction > Identify** in MapSample
+See the Identify sample
 ([XAML](../Samples/MapSample/Samples/Interaction/IdentifyPage.xaml),
-[code](../Samples/MapSample/Samples/Interaction/IdentifyPage.xaml.cs)). It displays
-OpenStreetMap attributes included in OpenFreeMap tiles, not every tag in the
-OpenStreetMap database.
+[code](../Samples/MapSample/Samples/Interaction/IdentifyPage.xaml.cs)).

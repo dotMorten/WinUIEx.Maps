@@ -12,7 +12,25 @@ using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace WinUIEx.Maps.Extras;
 
-/// <summary>Provides WGS 84 shapefile geometry and an optional DBF attribute for styling.</summary>
+/// <summary>Reads WGS 84 shapefile geometry and an optional DBF style attribute. Opening a file
+/// is read-only. Use <see cref="BuildIndex"/> to create or replace the .sbn and .sbx spatial
+/// indexes before opening a shapefile that contains non-null shapes.</summary>
+/// <remarks>
+/// <para>Open the .shp file on a worker thread. The .prj file specifies WGS 84, the .shx file
+/// locates records, and the .dbf file supplies attributes. The spatial index narrows each tile
+/// query to candidate records. To create missing indexes:</para>
+/// <code language="csharp">
+/// if (!ShapefileSource.HasIndex(path))
+///     ShapefileSource.BuildIndex(path, progress, cancellationToken);
+/// var source = new ShapefileSource(path, token: cancellationToken);
+/// </code>
+/// <para><see cref="HasIndex"/> checks only that both files exist. Call <see cref="BuildIndex"/>
+/// unconditionally for stale or damaged indexes. It requires a matching .shx file and write access
+/// to the folder. It reads point coordinates or record bounds rather than decoding full geometries.
+/// Wait for it to finish before opening another reader because the two files are replaced separately.</para>
+/// <para>On-demand feature lookup uses the record number to retrieve the original geometry and
+/// matching DBF row, independently of clipping or simplification for display.</para>
+/// </remarks>
 public sealed class ShapefileSource : IVectorFeatureSource
 {
     private readonly string _sourceId = Guid.NewGuid().ToString("N");
@@ -41,11 +59,9 @@ public sealed class ShapefileSource : IVectorFeatureSource
             throw new InvalidDataException("Expected geographic WGS 84 coordinates.");
         using var file = File.OpenRead(path);
         Span<byte> header = stackalloc byte[100];
-        file.ReadExactly(header);
-        if (ReadInt32BigEndian(header) != 9994 || ReadInt32BigEndian(header[24..]) * 2L != file.Length)
-            throw new InvalidDataException("Invalid SHP header.");
+        ReadShapeHeader(file, header);
         var shx = File.ReadAllBytes(Sidecar(".shx"));
-        bool indexed = File.Exists(Sidecar(".sbn")) || File.Exists(Sidecar(".sbx"));
+        bool indexed = HasIndex(path);
         _index = new(shx, indexed ? File.ReadAllBytes(Sidecar(".sbn")) : [],
             indexed ? File.ReadAllBytes(Sidecar(".sbx")) : [], file.Length, token);
         if (ReadInt32LittleEndian(header[32..]) != _index.ShapeType)
@@ -58,6 +74,36 @@ public sealed class ShapefileSource : IVectorFeatureSource
             Math.Min(180, east + 1e-9), Math.Min(TileLayerBounds.World.North, north + 1e-9));
         using var dbf = File.OpenRead(Sidecar(".dbf"));
         _values = ReadColumn(dbf, field, _index.Count, token);
+    }
+
+    private static void ReadShapeHeader(FileStream file, Span<byte> header)
+    {
+        file.ReadExactly(header);
+        if (ReadInt32BigEndian(header) != 9994 || ReadInt32BigEndian(header[24..]) * 2L != file.Length)
+            throw new InvalidDataException("Invalid SHP header.");
+    }
+
+    /// <summary>Checks for both .sbn and .sbx files without validating their contents or freshness.</summary>
+    public static bool HasIndex(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        return File.Exists(Path.ChangeExtension(path, ".sbn")) && File.Exists(Path.ChangeExtension(path, ".sbx"));
+    }
+
+    /// <summary>Creates or replaces the Esri .sbn and .sbx spatial indexes beside a .shp file.
+    /// Requires its .shx record directory. Call on a worker thread before opening the source.</summary>
+    public static void BuildIndex(string path, IProgress<string>? progress = null, CancellationToken token = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (!string.Equals(Path.GetExtension(path), ".shp", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Expected a .shp file.", nameof(path));
+        token.ThrowIfCancellationRequested();
+        path = Path.GetFullPath(path);
+        using var file = File.OpenRead(path);
+        Span<byte> header = stackalloc byte[100];
+        ReadShapeHeader(file, header);
+        var shx = File.ReadAllBytes(Path.ChangeExtension(path, ".shx"));
+        ShapefileIndex.Build(file, header, shx, progress, token);
     }
 
     /// <summary>Returns up to 200 distinct style strings for a DBF field. Use the file name without

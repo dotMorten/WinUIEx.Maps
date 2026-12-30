@@ -9,7 +9,7 @@ namespace WinUIEx.Maps.Extras;
 
 // Esri's SHX addresses records by ordinal. SBN stores the spatial tree and SBX
 // addresses its bins. Offsets and content lengths in both directories are 16-bit words.
-internal sealed class ShapefileIndex
+internal sealed partial class ShapefileIndex
 {
     internal readonly record struct Record(int Ordinal, int Offset, int Length);
     private readonly record struct Box(int Left, int Bottom, int Right, int Top)
@@ -29,34 +29,43 @@ internal sealed class ShapefileIndex
     internal bool IsEmpty => _entries.Length == 0;
     internal int ShapeType { get; }
 
-    internal ShapefileIndex(ReadOnlySpan<byte> shx, ReadOnlySpan<byte> sbn, ReadOnlySpan<byte> sbx,
-        long shapeLength, CancellationToken token)
+    private static (int Type, int Count, int Nulls) ValidateShx(ReadOnlySpan<byte> shx, long shapeLength,
+        CancellationToken token)
     {
         if (shx.Length < 100 || (shx.Length - 100) % 8 != 0 || ReadInt32BigEndian(shx) != 9994 ||
             Words(shx, 24) != shx.Length)
             throw new InvalidDataException("Invalid SHX index.");
-        ShapeType = ReadInt32LittleEndian(shx[32..]);
-        if (ShapeType is not (0 or 1 or 3 or 5 or 8 or 11 or 13 or 15 or 18 or 21 or 23 or 25 or 28))
-            throw new InvalidDataException($"Unsupported shapefile shape type: {ShapeType}.");
-        Count = (shx.Length - 100) / 8;
+        int type = ReadInt32LittleEndian(shx[32..]);
+        if (type is not (0 or 1 or 3 or 5 or 8 or 11 or 13 or 15 or 18 or 21 or 23 or 25 or 28))
+            throw new InvalidDataException($"Unsupported shapefile shape type: {type}.");
+        int count = (shx.Length - 100) / 8;
         int nulls = 0;
-        for (int i = 0; i < Count; i++)
+        for (int i = 0; i < count; i++)
         {
             token.ThrowIfCancellationRequested();
             var address = shx[(100 + i * 8)..];
             int offset = Words(address, 0), length = Words(address, 4);
             if (offset < 100 || offset + 8L + length > shapeLength ||
-                (length != 4 && length < MinimumLength(ShapeType)))
+                (length != 4 && length < MinimumLength(type)))
                 throw new InvalidDataException("Invalid SHX record address or length.");
             if (length == 4)
                 nulls++;
         }
+        return (type, count, nulls);
+    }
+
+    internal ShapefileIndex(ReadOnlySpan<byte> shx, ReadOnlySpan<byte> sbn, ReadOnlySpan<byte> sbx,
+        long shapeLength, CancellationToken token)
+    {
+        (ShapeType, Count, int nulls) = ValidateShx(shx, shapeLength, token);
         if (nulls == Count)
         {
             _entries = [];
             _nodes = [];
             return;
         }
+        if (sbn.IsEmpty || sbx.IsEmpty)
+            throw new InvalidDataException("Missing .sbn or .sbx spatial index. Call ShapefileSource.BuildIndex(path) before opening the shapefile.");
         ValidateHeader(sbn, Count, nulls);
         ValidateHeader(sbx, Count, nulls);
         if (!sbn[32..64].SequenceEqual(sbx[32..64]) || (sbx.Length - 100) % 8 != 0)

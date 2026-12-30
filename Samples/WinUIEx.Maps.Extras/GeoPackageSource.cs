@@ -40,6 +40,11 @@ public sealed record GeoPackageTable(string Table, int MinZoom = 0, int FilterBe
 
 /// <summary>GeoPackage contents and an optional selection of tables for rendering.</summary>
 /// <remarks>
+/// <para><see cref="FeatureTables"/> and <see cref="RasterTables"/> list all tables declared in
+/// <c>gpkg_contents</c>. Listing them does not load tiles or validate projection and grid support.
+/// <see cref="SelectTables"/> validates a selection and returns a new source without changing the
+/// catalog. Feature tables support EPSG:4326, 4269 and 3857, and local IDs whose WKT declares
+/// OGC CRS84 (longitude, latitude).</para>
 /// <para>Opening a GeoPackage does not build spatial indexes. On a worker thread, open the
 /// catalog and build any missing indexes before selecting feature tables for rendering:</para>
 /// <code language="csharp">
@@ -51,11 +56,16 @@ public sealed record GeoPackageTable(string Table, int MinZoom = 0, int FilterBe
 ///
 /// var source = catalog.SelectTables(tables, token: cancellationToken);
 /// </code>
-/// <para><see cref="BuildIndex"/> creates missing R-trees in a separate file in local application
+/// <para>The reader prefers a GeoPackage R-tree and falls back to the NGA geometry index.
+/// <see cref="BuildIndex"/> creates missing R-trees in a separate file in local application
 /// data without modifying the GeoPackage. Subsequent opens reuse this file while the source remains
 /// unchanged. Without a spatial index, selecting a feature table with more than 64 rows or more
 /// than 256 KiB of geometry throws <see cref="InvalidDataException"/> to avoid scanning the entire
 /// table for each tile. Raster tables do not require a spatial index.</para>
+/// <para>Select only the attributes needed for styling. Feature lookup retrieves full attributes
+/// and original geometry on demand in batches by file, table and row ID. For custom tile processing,
+/// <see cref="ReadTileFeatures"/> provides the original geometry blobs and selected attributes.
+/// Copy any spans needed after the callback returns.</para>
 /// </remarks>
 public sealed partial class GeoPackageSource : IVectorFeatureSource
 {

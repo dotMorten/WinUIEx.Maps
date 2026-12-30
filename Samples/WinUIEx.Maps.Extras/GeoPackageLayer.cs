@@ -4,6 +4,27 @@ using System.Text.Json;
 namespace WinUIEx.Maps.Extras;
 
 /// <summary>Displays a selected raster table or styled vector features from one or more GeoPackages.</summary>
+/// <remarks>
+/// <para>Open and select tables on a worker thread, then create layers on the UI thread. A source
+/// with both imagery and features can back two layers with independent visibility and opacity:</para>
+/// <code language="csharp">
+/// var source = await Task.Run(() => catalog.SelectTables(
+///     [new("roads")], rasterTable: "imagery", token: token), token);
+/// var style = new VectorStyleBuilder().Line("roads", "roads", "#675c50", 2).Build();
+/// Map.Layers.Add(new GeoPackageLayer(source));
+/// Map.Layers.Add(new GeoPackageLayer(source, style));
+/// </code>
+/// <para>For a vector mosaic, supply tight bounds for each file to avoid unnecessary reads.
+/// At low zooms, <c>overviewAtZoom</c> can return a pre-opened generalized package or
+/// <see langword="null"/> for normal detail. Reuse the packages across requests. The callback
+/// runs concurrently on workers and must not access XAML.</para>
+/// <para>For fill-only sources, the layer simplifies large single-ring polygons at half a source
+/// pixel and clips them to a buffered tile before tessellation. Holes, translated fills and sources
+/// also used for lines, labels or extrusions bypass this optimization. Ambiguous cuts retain the
+/// uncut ring. When every fill rule uses a literal string <c>in</c> or <c>!in</c> filter, polygons
+/// matching no rule skip tessellation. These optimizations affect rendering only, not original
+/// feature lookup or <see cref="GeoPackageSource.ReadTileFeatures"/>.</para>
+/// </remarks>
 public sealed class GeoPackageLayer : TileLayerBase
 {
     private readonly Func<TileRequest, CancellationToken, ValueTask>? _readTile;

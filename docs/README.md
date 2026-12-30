@@ -17,7 +17,7 @@ accessible application design.
 
 - [Package overview](../README.md)
 - [Sample application](../Samples/MapSample)
-- [Windows Maps-style desktop sample](../Samples/WindowsMapsSample) ([setup and reusable controls](../README.md#samples))
+- [Windows Maps-style desktop sample](../Samples/WindowsMapsSample)
 - [WCAG 2.2 engineering assessment](../WCAG-2.2.md)
 - [License](../LICENSE.md)
 

@@ -125,6 +125,9 @@ public sealed class FeatureQueryTests
         Assert.IsNotNull(typeof(GeoPackageSource).GetMethod("ReadTileFeatures"));
         Assert.IsNotNull(typeof(GeoPackageTable).GetProperty("MinimumSize"));
         Assert.IsNotNull(typeof(ShapefileSource).GetMethod("GetUniqueValues"));
+        Assert.IsTrue(typeof(ShapefileSource).GetMethod("HasIndex", [typeof(string)])?.IsStatic);
+        Assert.IsTrue(typeof(ShapefileSource).GetMethod("BuildIndex",
+            [typeof(string), typeof(IProgress<string>), typeof(CancellationToken)])?.IsStatic);
         Assert.IsNotNull(typeof(GeoPackageLayer).GetMethod("SetStyle"));
         Assert.IsNotNull(typeof(ShapefileLayer).GetMethod("SetStyle"));
     }
