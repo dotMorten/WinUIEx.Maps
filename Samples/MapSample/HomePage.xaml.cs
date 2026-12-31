@@ -1,6 +1,7 @@
 using MapSample.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using System;
 using System.Collections.Generic;
 using Windows.UI.ViewManagement;
 
@@ -27,7 +28,56 @@ public sealed partial class HomePage : Page
     {
         InitializeComponent();
         UpdateTokenPanel();
+#if MAPSAMPLE_TELEMETRY
+        if (Telemetry.IsAvailable)
+        {
+            var toggle = new ToggleSwitch
+            {
+                Header = "Send telemetry (crash reports and sample views)",
+                IsOn = Telemetry.Enabled,
+            };
+            toggle.Toggled += (_, _) =>
+            {
+                if (Telemetry.Enabled != toggle.IsOn)
+                    Telemetry.Enabled = toggle.IsOn;
+            };
+            if (Telemetry.NeedsConsent)
+                toggle.Loaded += RequestTelemetryConsent;
+            HomeContent.Children.Add(toggle);
+        }
+#endif
     }
+
+#if MAPSAMPLE_TELEMETRY
+    private async void RequestTelemetryConsent(object sender, RoutedEventArgs e)
+    {
+        var toggle = (ToggleSwitch)sender;
+        toggle.Loaded -= RequestTelemetryConsent;
+        if (!Telemetry.NeedsConsent)
+            return;
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "Share telemetry to help improve MapSample?",
+            Content = "MapSample can send crash reports and count which samples you open. " +
+                "Reports exclude map keys, file paths, and map content. " +
+                "You can change this choice anytime on Home.",
+            PrimaryButtonText = "Allow telemetry",
+            CloseButtonText = "No thanks",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        try
+        {
+            Telemetry.Enabled = await dialog.ShowAsync() == ContentDialogResult.Primary;
+            toggle.IsOn = Telemetry.Enabled;
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            // If the window closes before a choice, keep telemetry off and ask next time.
+        }
+    }
+#endif
 
     private void Hero_Loaded(object sender, RoutedEventArgs e)
     {

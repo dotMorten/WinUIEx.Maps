@@ -113,6 +113,10 @@ public sealed partial class MainWindow : Window
                 _currentSampleTag = tag;
                 SourceLink.NavigateUri = pageType == typeof(HomePage) ? null : GetSourceUri(pageType);
                 SourceLink.Visibility = SourceLink.NavigateUri is null ? Visibility.Collapsed : Visibility.Visible;
+#if MAPSAMPLE_TELEMETRY
+                if (pageType != typeof(HomePage))
+                    Services.Telemetry.SampleViewed(tag);
+#endif
             }
             else if (previousSample is not null)
                 previousSample.Unloaded -= PreviousSample_Unloaded;

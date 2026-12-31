@@ -36,6 +36,9 @@ namespace MapSample
         /// </summary>
         public App()
         {
+#if MAPSAMPLE_TELEMETRY
+            Services.Telemetry.Initialize(this);
+#endif
             InitializeComponent();
         }
 

@@ -18,6 +18,14 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(MapSampleReleaseDir)' != '' and '$(MAPSAMPLE_SENTRY_DSN)' != ''">
+    <DefineConstants>$(DefineConstants);MAPSAMPLE_TELEMETRY</DefineConstants>
+    <SentryNative>false</SentryNative>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MapSampleReleaseDir)' != '' and '$(MAPSAMPLE_SENTRY_DSN)' != ''">
+    <PackageReference Include="Sentry" Version="7.1.1" />
+    <AssemblyMetadata Include="MapSampleSentryDsn" Value="$(MAPSAMPLE_SENTRY_DSN)" />
+  </ItemGroup>
   <ItemGroup Condition="'$(MapSampleReleaseDir)' != ''">
     <AppxManifest Include="$(MapSampleReleaseDir)\Package.appxmanifest" />
     <Content Include="$(MapSampleReleaseDir)\MapSample.appinstaller" Link="Update.appinstaller" CopyToOutputDirectory="PreserveNewest" />

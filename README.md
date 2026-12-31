@@ -14,6 +14,11 @@ https://github.com/user-attachments/assets/71b88d6f-be0d-47a8-8891-b6e85489f3e0
 
 [**Download and install WinUIEx.Maps Samples Gallery app**](https://github.com/dotMorten/WinUIEx.Maps/releases/download/mapsample-updates/MapSample.appinstaller)
 
+Published builds can report managed crashes and count sample views. Depending on
+your Windows region, MapSample asks for permission on first launch or enables
+telemetry by default. Change **Send telemetry** on Home at any time.
+Development builds include neither telemetry nor the setting.
+
 ## Installation
 
 Install the `WinUIEx.Maps` NuGet package, then add a map control:

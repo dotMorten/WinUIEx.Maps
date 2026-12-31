@@ -48,6 +48,8 @@ jobs:
 
       - name: Package x64 and ARM64
         shell: pwsh
+        env:
+          MAPSAMPLE_SENTRY_DSN: ${{ vars.MAPSAMPLE_SENTRY_DSN }}
         run: .\.github\scripts\Build-MapSampleBundle.ps1 -OutputDirectory $env:OUTPUT_DIR
 
       - uses: azure/login@v3

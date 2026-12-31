@@ -23,6 +23,28 @@ Use an increasing `MapSample/vX.Y.Z` version. The workflow maps it to MSIX versi
    Keep the publisher and production package name stable across releases. Windows uses both
    to identify upgrades. No signing key or Azure Maps account key is packaged.
 
+## Optional telemetry
+
+Set the GitHub Actions variable `MAPSAMPLE_SENTRY_DSN` to the Sentry project's
+public .NET client DSN before tagging a release. This value ships in the package.
+Never use a handoff code, auth token, or private key. Without a DSN, the build omits
+the Sentry dependency, reporting code, and setting. Local development builds omit
+them even when the variable is set.
+
+Installed releases with a DSN use the Windows geographic region and the
+[AI Dev Gallery region list](https://github.com/microsoft/ai-dev-gallery/blob/main/AIDevGallery/Telemetry/PrivacyConsentHelpers.cs).
+In listed regions or when the region is unavailable, the first launch asks for
+permission before initializing telemetry. Otherwise it defaults to on. The region
+is checked locally. **Home > Send telemetry** controls both crash reports and sample
+views, and the choice persists across updates. Reports contain the package release, exception
+types, and stack frame method and module names. They exclude exception messages,
+file paths, breadcrumbs, and user content. Native crash dumps are disabled.
+
+In Sentry Metrics, sum `mapsample.sample.views` grouped by `sample` and sort
+descending to rank samples. Each successful navigation to a sample adds one view
+using its built-in navigation tag. Home and reselecting the current sample do not
+count. Returning to a sample counts again, so this measures views, not unique users.
+
 ## Distribution
 
 The [workflow](../../.github/workflows/release_mapsample.yml) builds self-contained
