@@ -44,6 +44,18 @@ public sealed partial class MainWindow : Window
 
     internal void NavigateHome() => SampleNavigation.SelectedItem = HomeItem;
 
+    internal void SelectSample(string tag)
+    {
+        foreach (var entry in SampleNavigation.MenuItems)
+        {
+            if (entry is NavigationViewItem item && item.Tag is string key && key == tag)
+            {
+                SampleNavigation.SelectedItem = item;
+                return;
+            }
+        }
+    }
+
     private void SampleNavigation_SelectionChanged(
         NavigationView sender,
         NavigationViewSelectionChangedEventArgs args)
