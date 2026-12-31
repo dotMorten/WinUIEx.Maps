@@ -16,7 +16,7 @@
   <mp:PhoneIdentity PhoneProductId="08f436b4-5358-4bee-b0a3-ec7ba8c2e07a" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
   <Properties>
-    <DisplayName>MapSample</DisplayName>
+    <DisplayName>MapSample - Dev</DisplayName>
     <PublisherDisplayName>monielsen</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -35,8 +35,8 @@
       Executable="$targetnametoken$.exe"
       EntryPoint="$targetentrypoint$">
       <uap:VisualElements
-        DisplayName="MapSample"
-        Description="MapSample"
+        DisplayName="MapSample - Dev"
+        Description="MapSample - Dev"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">

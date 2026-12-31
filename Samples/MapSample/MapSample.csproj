@@ -7,16 +7,21 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x86;x64;ARM64</Platforms>
     <RuntimeIdentifiers>win-x86;win-x64;win-arm64</RuntimeIdentifiers>
-    <PublishProfile>win-$(Platform.ToLower()).pubxml</PublishProfile>
     <UseWinUI>true</UseWinUI>
     <WinUISDKReferences>false</WinUISDKReferences>
     <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsAppSDKSelfContained Condition="'$(MapSampleReleaseDir)' != ''">true</WindowsAppSDKSelfContained>
     <Nullable>enable</Nullable>
     <PublishAot>true</PublishAot>
     <EventSourceSupport>true</EventSourceSupport>
     <CopilotSkipCliDownload>true</CopilotSkipCliDownload>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+
+  <ItemGroup Condition="'$(MapSampleReleaseDir)' != ''">
+    <AppxManifest Include="$(MapSampleReleaseDir)\Package.appxmanifest" />
+    <Content Include="$(MapSampleReleaseDir)\MapSample.appinstaller" Link="Update.appinstaller" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 
   <ItemGroup>
     <Content Include="Assets\Featured\*.svg" />
@@ -28,6 +33,7 @@
     <Content Include="Assets\Square44x44Logo.targetsize-24_altform-unplated.png" />
     <Content Include="Assets\StoreLogo.png" />
     <Content Include="Assets\Wide310x150Logo.scale-200.png" />
+    <Content Include="Assets\LargeTile.scale-200.png" />
   </ItemGroup>
 
   <ItemGroup>

@@ -10,6 +10,10 @@ https://github.com/user-attachments/assets/71b88d6f-be0d-47a8-8891-b6e85489f3e0
 **Windows Maps Apps Clone Sample**
 <img width="951" height="626" alt="Image" src="https://github.com/user-attachments/assets/0b91ddc2-6474-4819-a73a-946a1f50e134" />
 
+## Try MapSample on Windows
+
+[**Download and install WinUIEx.Maps Samples Gallery app**](https://github.com/dotMorten/WinUIEx.Maps/releases/download/mapsample-updates/MapSample.appinstaller)
+
 ## Installation
 
 Install the `WinUIEx.Maps` NuGet package, then add a map control:

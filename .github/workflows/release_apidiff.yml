@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   api-diff:
+    if: ${{ !startsWith(github.event.release.tag_name, 'MapSample/') && github.event.release.tag_name != 'mapsample-updates' }}
     runs-on: windows-latest
 
     steps:
@@ -33,7 +34,8 @@ jobs:
             });
 
             const currentReleaseId = context.payload.release.id;
-            const publishedReleases = releases.filter(release => !release.draft);
+            const publishedReleases = releases.filter(release =>
+              !release.draft && !release.tag_name.startsWith('MapSample/') && release.tag_name !== 'mapsample-updates');
             const currentIndex = publishedReleases.findIndex(release => release.id === currentReleaseId);
 
             if (currentIndex === -1 || currentIndex === publishedReleases.length - 1) {

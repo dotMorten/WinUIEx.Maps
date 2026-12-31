@@ -8,6 +8,8 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System;
+using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Windows.Graphics;
@@ -25,10 +27,17 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
+        AppTitleBar.ActualThemeChanged += (_, _) => UpdateTitleBarTheme();
+        UpdateTitleBarTheme();
         ResizeWindow(1280, 820);
         SampleNavigation.SelectedItem = HomeItem;
         Navigate("home", "Home");
     }
+
+    private void UpdateTitleBarTheme() => AppWindow.TitleBar.PreferredTheme =
+        AppTitleBar.ActualTheme == ElementTheme.Dark
+            ? Microsoft.UI.Windowing.TitleBarTheme.Dark
+            : Microsoft.UI.Windowing.TitleBarTheme.Light;
 
     private void ResizeWindow(double width, double height)
     {
@@ -111,13 +120,23 @@ public sealed partial class MainWindow : Window
         AppTitleBar.Subtitle = title;
     }
 
+    private static readonly string SourceRevision = GetSourceRevision();
+
+    private static string GetSourceRevision()
+    {
+        // The .NET SDK appends the source commit to the informational version.
+        string? version = typeof(MainWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        string? commit = version?.Split('+', '.')[^1];
+        return commit is { Length: 40 } && commit.All(Uri.IsHexDigit) ? commit : "main";
+    }
+
     private static Uri GetSourceUri(Type pageType)
     {
-        const string root = "https://github.com/dotMorten/WinUIEx.Maps/tree/main/Samples/MapSample";
+        const string root = "https://github.com/dotMorten/WinUIEx.Maps/tree";
         // Samples/<category>/<name>/<name>Page.xaml keeps both page files in one GitHub view.
         string category = pageType.Namespace!["MapSample.Samples.".Length..];
         string name = pageType.Name[..^"Page".Length];
-        return new Uri($"{root}/Samples/{category}/{name}");
+        return new Uri($"{root}/{SourceRevision}/Samples/MapSample/Samples/{category}/{name}");
     }
 
     private void PreviousSample_Unloaded(object sender, RoutedEventArgs e)

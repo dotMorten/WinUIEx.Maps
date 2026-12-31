@@ -47,6 +47,7 @@ namespace MapSample
         {
             _window = new MainWindow();
             _window.Activate();
+            _ = Services.AppUpdateService.CheckAsync(_window);
         }
     }
 }
