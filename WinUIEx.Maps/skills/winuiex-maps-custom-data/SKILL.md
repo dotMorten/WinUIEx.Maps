@@ -52,6 +52,6 @@ Call protected `InvalidateTiles()` on the UI thread when data or style changes.
 [Handler and geometry guide](../../../docs/custom-vector-tiles.md#8-supply-your-own-tile-data)
 
 Sample code (not package types):
-[GeoPackage provider](../../../Samples/WinUIEx.Maps.Extras/GeoPackageSource.cs), [layer](../../../Samples/WinUIEx.Maps.Extras/GeoPackageLayer.cs) and [page](../../../Samples/MapSample/Samples/CustomLocalData/UsgsTopoPage.xaml.cs) |
-[Shapefile provider](../../../Samples/WinUIEx.Maps.Extras/ShapefileSource.cs), [layer](../../../Samples/WinUIEx.Maps.Extras/ShapefileLayer.cs) and [page](../../../Samples/MapSample/Samples/CustomLocalData/ShapefilePage.xaml.cs) |
+[GeoPackage provider](../../../Samples/WinUIEx.Maps.Extras/GeoPackageSource.cs), [layer](../../../Samples/WinUIEx.Maps.Extras/GeoPackageLayer.cs) and [page](../../../Samples/MapSample/Samples/CustomLocalData/GeoPackage/UsgsTopoPage.xaml.cs) |
+[Shapefile provider](../../../Samples/WinUIEx.Maps.Extras/ShapefileSource.cs), [layer](../../../Samples/WinUIEx.Maps.Extras/ShapefileLayer.cs) and [page](../../../Samples/MapSample/Samples/CustomLocalData/Shapefile/ShapefilePage.xaml.cs) |
 [Style builder](../../../Samples/WinUIEx.Maps.Extras/VectorStyleBuilder.cs)

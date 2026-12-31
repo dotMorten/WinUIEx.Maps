@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 
 const root = path.resolve(__dirname, '..', '..', '..');
-const source = fs.readFileSync(path.join(__dirname, '..', 'Samples', 'Maps', 'ComparisonWebMapControl.cs'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', 'Samples', 'Maps', 'MapComparison', 'ComparisonWebMapControl.cs'), 'utf8');
 const version = source.match(/RoadStyleVersion = "([^"]+)"/)[1];
 const script = source.match(/string script = FormattableString.Invariant\(\$\$"""([\s\S]*?)"""\)/)[1]
     .replaceAll('{{position.Longitude}}', '-122.33')

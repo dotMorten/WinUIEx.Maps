@@ -41,4 +41,4 @@ fully transparent or unloaded. A failed refresh may leave earlier imagery
 visible, so do not treat visible radar as proof of freshness.
 
 [Azure overlay guide](../../../docs/azure-traffic-and-weather.md) |
-[Traffic and weather sample](../../../Samples/MapSample/Samples/Maps/AzureOverlaysPage.xaml.cs)
+[Traffic and weather sample](../../../Samples/MapSample/Samples/Maps/AzureOverlays/AzureOverlaysPage.xaml.cs)

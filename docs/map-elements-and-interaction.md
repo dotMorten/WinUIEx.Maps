@@ -309,4 +309,4 @@ or performs an action, provide an equivalent accessible list, details panel, sea
 or other keyboard-operable UI. Do not rely on color or pointer hover alone.
 
 See the complete sample in
-[`MapElementsPage.xaml.cs`](../Samples/MapSample/Samples/Interaction/MapElementsPage.xaml.cs).
+[`MapElementsPage.xaml.cs`](../Samples/MapSample/Samples/Interaction/MapElements/MapElementsPage.xaml.cs).

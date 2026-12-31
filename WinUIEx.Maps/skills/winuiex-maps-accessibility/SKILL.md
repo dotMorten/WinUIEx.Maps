@@ -31,4 +31,4 @@ for status. With Windows animations disabled, avoid wrapping camera changes in
 app animations that defeat the control's reduced-motion behavior.
 
 [Configuration and testing checklist](../../../docs/configuration-and-accessibility.md) |
-[Map elements sample](../../../Samples/MapSample/Samples/Interaction/MapElementsPage.xaml.cs)
+[Map elements sample](../../../Samples/MapSample/Samples/Interaction/MapElements/MapElementsPage.xaml.cs)

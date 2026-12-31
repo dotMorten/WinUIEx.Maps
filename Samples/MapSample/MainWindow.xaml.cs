@@ -100,11 +100,24 @@ public sealed partial class MainWindow : Window
             if (previousSample is not null)
                 previousSample.Unloaded += PreviousSample_Unloaded;
             if (SampleFrame.Navigate(pageType, tag))
+            {
                 _currentSampleTag = tag;
+                SourceLink.NavigateUri = pageType == typeof(HomePage) ? null : GetSourceUri(pageType);
+                SourceLink.Visibility = SourceLink.NavigateUri is null ? Visibility.Collapsed : Visibility.Visible;
+            }
             else if (previousSample is not null)
                 previousSample.Unloaded -= PreviousSample_Unloaded;
         }
         AppTitleBar.Subtitle = title;
+    }
+
+    private static Uri GetSourceUri(Type pageType)
+    {
+        const string root = "https://github.com/dotMorten/WinUIEx.Maps/tree/main/Samples/MapSample";
+        // Samples/<category>/<name>/<name>Page.xaml keeps both page files in one GitHub view.
+        string category = pageType.Namespace!["MapSample.Samples.".Length..];
+        string name = pageType.Name[..^"Page".Length];
+        return new Uri($"{root}/Samples/{category}/{name}");
     }
 
     private void PreviousSample_Unloaded(object sender, RoutedEventArgs e)

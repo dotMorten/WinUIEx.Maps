@@ -16,7 +16,15 @@
             IsPaneToggleButtonVisible="True"
             PaneToggleRequested="AppTitleBar_PaneToggleRequested"
             Subtitle="Home"
-            Title="WinUIEx.Maps Samples" />
+            Title="WinUIEx.Maps Samples">
+            <TitleBar.RightHeader>
+                <HyperlinkButton
+                    x:Name="SourceLink"
+                    AutomationProperties.AutomationId="SampleSourceLink"
+                    Content="View source on GitHub"
+                    Visibility="Collapsed" />
+            </TitleBar.RightHeader>
+        </TitleBar>
 
         <NavigationView
             x:Name="SampleNavigation"

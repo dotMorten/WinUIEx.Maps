@@ -54,4 +54,4 @@ before changing the camera or replacing layers.
 
 [Getting started](../../../docs/getting-started.md) |
 [Guide index](../../../docs/README.md) |
-[Basemap sample](../../../Samples/MapSample/Samples/Maps/BasemapPage.xaml.cs)
+[Basemap sample](../../../Samples/MapSample/Samples/Maps/Basemap/BasemapPage.xaml.cs)

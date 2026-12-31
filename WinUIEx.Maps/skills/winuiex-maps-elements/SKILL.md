@@ -51,5 +51,5 @@ update from workers. Provide equivalent keyboard actions outside the map;
 individual elements are not UI Automation children.
 
 [Interaction guide](../../../docs/map-elements-and-interaction.md) |
-[Elements sample](../../../Samples/MapSample/Samples/Interaction/MapElementsPage.xaml.cs) |
-[Icon stress sample](../../../Samples/MapSample/Samples/Performance/StressTestPage.xaml.cs)
+[Elements sample](../../../Samples/MapSample/Samples/Interaction/MapElements/MapElementsPage.xaml.cs) |
+[Icon stress sample](../../../Samples/MapSample/Samples/Performance/StressTest/StressTestPage.xaml.cs)

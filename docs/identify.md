@@ -190,5 +190,5 @@ tile replacement or fades the reconstructed coverage can differ from the
 last displayed frame.
 
 See the Identify sample
-([XAML](../Samples/MapSample/Samples/Interaction/IdentifyPage.xaml),
-[code](../Samples/MapSample/Samples/Interaction/IdentifyPage.xaml.cs)).
+([XAML](../Samples/MapSample/Samples/Interaction/Identify/IdentifyPage.xaml),
+[code](../Samples/MapSample/Samples/Interaction/Identify/IdentifyPage.xaml.cs)).

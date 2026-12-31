@@ -238,7 +238,7 @@ application, discover the current template and source limits from OpenFreeMap's
 validation guidance above, rather than assuming that dated endpoint is permanent.
 Keep the provider and OpenStreetMap attribution visible.
 
-See the [3D buildings sample](../Samples/MapSample/Samples/CustomOnlineData/OpenStreetMap3DVectorTilesPage.xaml.cs).
+See the [3D buildings sample](../Samples/MapSample/Samples/CustomOnlineData/OpenStreetMap3DVectorTiles/OpenStreetMap3DVectorTilesPage.xaml.cs).
 
 ## 8. Supply your own tile data
 

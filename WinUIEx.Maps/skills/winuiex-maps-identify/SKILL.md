@@ -49,6 +49,6 @@ if (hit is { } result)
   Raster and built-in Azure layers are excluded.
 
 [Identify guide and cancellation example](../../../docs/identify.md) |
-[OpenStreetMap identify sample](../../../Samples/MapSample/Samples/Interaction/IdentifyPage.xaml.cs) |
-[Map element interactions](../../../Samples/MapSample/Samples/Interaction/MapElementsPage.xaml.cs) |
+[OpenStreetMap identify sample](../../../Samples/MapSample/Samples/Interaction/Identify/IdentifyPage.xaml.cs) |
+[Map element interactions](../../../Samples/MapSample/Samples/Interaction/MapElements/MapElementsPage.xaml.cs) |
 [Custom tile data](../../../docs/custom-vector-tiles.md#8-supply-your-own-tile-data)
