@@ -1,7 +1,7 @@
 name: PR API diff
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
   issue_comment:
     types: [created]
@@ -14,7 +14,7 @@ jobs:
   api-diff:
     if: >-
       (
-        github.event_name == 'pull_request_target' &&
+        github.event_name == 'pull_request' &&
         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
       ) ||
       (
@@ -31,7 +31,7 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
-            const pullNumber = context.eventName === 'pull_request_target'
+            const pullNumber = context.eventName === 'pull_request'
               ? context.payload.pull_request.number
               : context.payload.issue.number;
 
