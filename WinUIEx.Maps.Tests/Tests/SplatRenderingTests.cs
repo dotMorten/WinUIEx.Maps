@@ -92,7 +92,7 @@ public sealed class SplatRenderingTests
             new(new(-12, 0, 0), new(4, 4, 4), Quaternion.Identity, Vector4.One),
             new(new(12, 5, 2), new(1, 5, 0.4f), Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.6f), Vector4.One)
         ], false, antialiased);
-        SplatFrame Project(MapScene view) => new SplatCamera(view, 0).Project([(tile, cloud)], CancellationToken.None, new());
+        SplatFrame Project(MapScene view) => new SplatCamera(view, 0).Project(new[] { (tile, cloud) }, CancellationToken.None, new());
         await renderer.PublishSplatsAsync(1, scene, Project(scene), CancellationToken.None);
         renderer.SetCameraTargetImmediately(0, 0, 18.25, 160, 128, 110, 48);
         var retained = renderer.CaptureOffscreenFrameForBenchmark();

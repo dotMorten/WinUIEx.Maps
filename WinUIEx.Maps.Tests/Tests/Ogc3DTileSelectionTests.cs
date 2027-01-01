@@ -101,7 +101,7 @@ public sealed class Ogc3DTileSelectionTests
         selection.Update(root, Intersects, Lookup, 1);
         Assert.AreSame(root, Assert.ContainsSingle(selection.Visible));
         selection.Update(root, Intersects, Lookup, 2);
-        Assert.IsTrue(selection.Visible.SetEquals([root.Children[0], external]));
+        Assert.IsTrue(selection.Visible.SetEquals(new[] { root.Children[0], external }));
         screenError = 6;
         selection.Update(root, Intersects, Lookup, 2);
         Assert.HasCount(2, selection.Visible);
