@@ -100,6 +100,7 @@ The map is a keyboard-focusable control and a single tab stop.
 | Shift+Up / Shift+Down | Increase or decrease pitch by 10 degrees. |
 | Escape | Return keyboard focus to the map. |
 | Left mouse drag | Pan. |
+| Shift + left mouse drag | Rotate horizontally and change pitch vertically around the point where the drag started. Drag up to increase pitch. |
 | Mouse wheel | Zoom around the pointer position. |
 | Double-click or double-tap | Zoom in around the input position. |
 | One-finger drag | Pan directly; release with velocity to use inertia. |

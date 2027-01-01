@@ -161,6 +161,11 @@ internal sealed partial class MapRenderer : DirectXRenderer
                 _lastRequiredTiles.Clear();
             _layerRenderPlan = plan;
             _layerRenderPlanVersion++;
+            foreach (long id in _splatFrames.Keys.ToArray())
+                if (!plan.Any(layer => layer.RuntimeId == id && layer.IsVisible && layer.Opacity > 0))
+                    _splatFrames.Remove(id);
+            if (!plan.Any(layer => layer.Kind == LayerRenderKind.Ogc3DTiles))
+                ReleaseSplatResources();
         }
         Volatile.Write(ref _visibleMapElementLayers, visibleMapElementLayers);
         RequestRender();
@@ -607,6 +612,13 @@ internal sealed partial class MapRenderer : DirectXRenderer
                 LayerRenderSnapshot layer = plan[planIndex];
                 if (!layer.IsVisible || layer.Opacity <= 0 || layer.RasterOverlayParentId != 0)
                 {
+                    continue;
+                }
+                if (layer.Kind == LayerRenderKind.Ogc3DTiles)
+                {
+                    if (_splatFrames.TryGetValue(layer.RuntimeId, out var frame) && frame.Count != 0)
+                        DrawSplats(context, frame, (float)layer.Opacity,
+                            frame.Camera?.ReprojectTo(activeScene) ?? Matrix4x4.Identity);
                     continue;
                 }
                 if (layer.Kind == LayerRenderKind.RasterTiles ||

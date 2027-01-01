@@ -80,6 +80,14 @@
                         <SymbolIcon Symbol="TwoPage" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem
+                    AutomationProperties.AutomationId="Ogc3DTilesNavigationItem"
+                    Content="3D Tiles (Gaussian Splats)"
+                    Tag="3d-tiles">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="World" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItemHeader Content="Custom Online Data" />
                 <NavigationViewItem
                     AutomationProperties.AutomationId="OpenStreetMap3DVectorTilesNavigationItem"

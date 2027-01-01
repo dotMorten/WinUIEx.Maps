@@ -2262,4 +2262,25 @@ internal sealed class MapControlEventSource : EventSource
         if (IsEnabled(EventLevel.Warning, Keywords.VectorTiles | Keywords.Errors))
             WriteEvent(105, zoom, x, y, layerIndex, featureIndex, geometryType, reason);
     }
+
+    [Event(106, Level = EventLevel.Warning, Keywords = Keywords.Tiles | Keywords.Errors)]
+    public void Ogc3DTileIssue(int stage)
+    {
+        if (IsEnabled(EventLevel.Warning, Keywords.Tiles | Keywords.Errors))
+            WriteEvent(106, stage);
+    }
+
+    [Event(107, Level = EventLevel.Verbose, Keywords = Keywords.Tiles | Keywords.Frames)]
+    public void Ogc3DTileFrame(int tiles, int visibleSplats, long residentBytes, double preparationMilliseconds)
+    {
+        if (IsEnabled(EventLevel.Verbose, Keywords.Tiles | Keywords.Frames))
+            WriteEvent(107, tiles, visibleSplats, residentBytes, preparationMilliseconds);
+    }
+
+    [Event(108, Level = EventLevel.Verbose, Keywords = Keywords.Tiles | Keywords.Frames)]
+    public void Ogc3DOrbitFrame(int visibleSplats, bool accepted)
+    {
+        if (IsEnabled(EventLevel.Verbose, Keywords.Tiles | Keywords.Frames))
+            WriteEvent(108, visibleSplats, accepted);
+    }
 }

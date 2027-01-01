@@ -1018,7 +1018,7 @@ public sealed partial class MapControl : Control
         _renderer.SetLayerRenderPlan(publication.RenderPlan);
         if (!_runtimeResourcesReleased)
         {
-            _rasterTileManager.SetLayers(publication.RasterLayers);
+            _rasterTileManager.SetLayers(publication.RasterLayers, publication.RenderPlan);
         }
         ScheduleAzureRefresh();
     }
@@ -1052,6 +1052,12 @@ public sealed partial class MapControl : Control
                     animationsEnabled,
                     renderPlan,
                     tileLayers);
+            }
+            else if (layer is Ogc3DTilesLayer tileset)
+            {
+                renderPlan.Add(new LayerRenderSnapshot(LayerRenderKind.Ogc3DTiles, index,
+                    tileset.RuntimeId, layer.IsVisible, layer.Opacity, TimeSpan.Zero, 0, 24, 0, 0)
+                    { TilesetSource = tileset.Source });
             }
             else if (layer is TileLayerBase custom)
             {

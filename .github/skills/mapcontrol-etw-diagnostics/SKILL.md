@@ -185,6 +185,9 @@ payload inspection is best in PerfView's Events view.
 | 103 | `VectorStyleRebound` | Verbose/VectorTiles+Cache | Custom vector style transition: decoded tiles retained across zoom levels and whether ground batches are compatible (1). Compare with 61 for actual GPU reuse. A tile wave also prepares new symbols for resident features and need not imply network tile requests. |
 | 104 | `VectorTilePolygonWarning` | Warning/VectorTiles+Errors | Once per affected decoded tile: XYZ (zoom, x, y; -1 when unavailable), features with reversed exterior winding, skipped degenerate rings and features left without usable rings. Relative winding preserves holes without rewriting vertices. |
 | 105 | `VectorTileFeatureWarning` | Warning/VectorTiles+Errors | First eight skipped features per tile, plus fatal feature limits. XYZ (-1 if unknown), zero-based encoded layer index and feature index within that layer (including ignored types), MVT type (0 unknown, 1 point, 2 line, 3 polygon), reason (1 geometry, 2 properties, 3 no usable rings, 4 feature encoding, 5 limit or tessellation failure). No names, IDs or properties. Intact feature boundaries allow later features to commit (49); outer framing errors and limits still fail the tile (13/37). |
+| 106 | `Ogc3DTileIssue` | Warning/Tiles+Errors | Stage: 1 root manifest, 2 child fetch/decode, 3 ground estimate fallback, 4 frame preparation. No service identifiers. |
+| 107 | `Ogc3DTileFrame` | Verbose/Tiles+Frames | Selected tile count, visible splats, estimated resident bytes and worker projection/sort duration in milliseconds. |
+| 108 | `Ogc3DOrbitFrame` | Verbose/Tiles+Frames | Visible splat count and whether a sort overtaken by rotation replaced the retained frame. Compare with 107 during sustained orbits. |
 
 ### Frame-time investigations
 

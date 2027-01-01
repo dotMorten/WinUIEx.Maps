@@ -13,6 +13,7 @@ public sealed partial class MapControl
 {
     private readonly TouchRotationState _touchRotation = new();
     private readonly TouchPitchState _touchPitch = new();
+    private (Point Position, MapCenter Anchor, double Zoom, double Heading, double Pitch)? _mouseOrbit;
 
     private void OnTouchContactPressed(object sender, PointerRoutedEventArgs e)
     {
@@ -244,6 +245,22 @@ public sealed partial class MapControl
     private void OnMapElementPointerPressed(object sender, PointerRoutedEventArgs e)
     {
         Microsoft.UI.Input.PointerPoint point = e.GetCurrentPoint(this);
+        if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
+        {
+            _mouseOrbit = null;
+            if (point.Properties.IsLeftButtonPressed && IsShiftPressed() &&
+                !IsControlPressed() && !IsMenuPressed() && !IsWindowsKeyPressed() &&
+                !_runtimeResourcesReleased &&
+                _renderer.TryGetDisplayedCamera(out var center, out double zoom, out double heading, out double pitch))
+            {
+                Point position = e.GetCurrentPoint((UIElement?)_panel ?? this).Position;
+                double width = _panel?.ActualWidth ?? ActualWidth;
+                double height = _panel?.ActualHeight ?? ActualHeight;
+                MapCenter anchor = MapCamera.LocationAtOffset(center.Longitude, center.Latitude, zoom,
+                    position.X - width / 2, position.Y - height / 2, heading, pitch, height);
+                _mouseOrbit = (position, anchor, zoom, heading, pitch);
+            }
+        }
         if (ShouldFocusFromPointer(point, e.Pointer.PointerDeviceType) &&
             _pointerFocusRequests.Add(e.Pointer.PointerId))
         {
@@ -279,6 +296,8 @@ public sealed partial class MapControl
 
     private void OnMapElementPointerReleased(object sender, PointerRoutedEventArgs e)
     {
+        if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
+            _mouseOrbit = null;
         if (_pointerFocusRequests.Remove(e.Pointer.PointerId))
         {
             DispatcherQueue.TryEnqueue(() =>
@@ -714,6 +733,11 @@ public sealed partial class MapControl
             return;
         }
 
+        SetImmediateCamera(center, zoom, heading, pitch);
+    }
+
+    private void SetImmediateCamera(MapCenter center, double zoom, double heading, double pitch)
+    {
         _suppressCameraUpdate = true;
         try
         {
@@ -769,6 +793,28 @@ public sealed partial class MapControl
     protected override void OnManipulationDelta(ManipulationDeltaRoutedEventArgs e)
     {
         base.OnManipulationDelta(e);
+
+        if (e.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && _mouseOrbit is { } orbit)
+        {
+            if (e.IsInertial || !IsVirtualKeyPressed(VirtualKey.LeftButton) || _runtimeResourcesReleased)
+            {
+                e.Complete();
+            }
+            else
+            {
+                const double degreesPerDip = 0.25;
+                orbit.Heading = MapCamera.NormalizeHeading(orbit.Heading + e.Delta.Translation.X * degreesPerDip);
+                orbit.Pitch = MapCamera.NormalizePitch(orbit.Pitch - e.Delta.Translation.Y * degreesPerDip);
+                _mouseOrbit = orbit;
+                double width = _panel?.ActualWidth ?? ActualWidth;
+                double height = _panel?.ActualHeight ?? ActualHeight;
+                MapCenter center = MapCamera.CenterForLocationAtOffset(orbit.Anchor, orbit.Zoom,
+                    orbit.Position.X - width / 2, orbit.Position.Y - height / 2, orbit.Heading, orbit.Pitch, height);
+                SetImmediateCamera(center, orbit.Zoom, orbit.Heading, orbit.Pitch);
+            }
+            e.Handled = true;
+            return;
+        }
 
         if (!CanManipulate(e.PointerDeviceType))
         {

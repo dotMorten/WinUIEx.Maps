@@ -13,6 +13,19 @@ namespace WinUIEx.Maps.Tests;
 public sealed class MapControlEventSourceTests
 {
     [TestMethod]
+    public void Ogc3DTileDiagnosticsOnlyExposeStageAndFrameStatistics()
+    {
+        using TestEventListener listener = new();
+        listener.Enable(EventLevel.Verbose, MapControlEventSource.Keywords.Tiles);
+        MapControlEventSource.Log.Ogc3DTileIssue(2);
+        MapControlEventSource.Log.Ogc3DTileFrame(3, 100, 8192, 1.5);
+        MapControlEventSource.Log.Ogc3DOrbitFrame(75, true);
+        Assert.AreSequenceEqual<object?>(new object?[] { 2 }, listener.Single(106).Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { 3, 100, 8192L, 1.5 }, listener.Single(107).Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { 75, true }, listener.Single(108).Payload);
+    }
+
+    [TestMethod]
     public void RecoverablePolygonIssuesReportOneWarningPerTileWithoutFeatureData()
     {
         using TestEventListener listener = new();
@@ -877,7 +890,7 @@ public sealed class MapControlEventSourceTests
             .ToArray();
 
         Assert.AreSequenceEqual(
-            Enumerable.Range(1, 105),
+            Enumerable.Range(1, 108),
             events.Select(attribute => attribute.EventId).Order());
         Assert.AreEqual(events.Length, events.Select(attribute => attribute.EventId).Distinct().Count());
     }

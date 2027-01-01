@@ -87,6 +87,7 @@ public sealed partial class MainWindow : Window
             "azure-traffic" or "azure-weather" => typeof(AzureOverlaysPage),
             "openstreetmap" => typeof(OpenStreetMapPage),
             "arcgis-vector" => typeof(ArcGISVectorTilesPage),
+            "3d-tiles" => typeof(Ogc3DTilesPage),
             "geopackage" => typeof(GeoPackagePage),
             "mbtiles" => typeof(MBTilesPage),
             "shapefiles" => typeof(ShapefilePage),

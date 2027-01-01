@@ -46,7 +46,7 @@ namespace WinUIEx.Maps.Rendering;
 /// emitted.
 /// </para>
 /// </remarks>
-internal sealed class RasterTileManager : IDisposable
+internal sealed partial class RasterTileManager : IDisposable
 {
     private const int MaximumConcurrentLoads = 8;
     private readonly object _sync = new();
@@ -66,6 +66,7 @@ internal sealed class RasterTileManager : IDisposable
     {
         _renderer = renderer;
         _renderer.RasterTileResourcesInvalidated += OnRasterTileResourcesInvalidated;
+        _renderer.DisplayedCameraChanged += UpdateTilesetCamera;
     }
 
     internal event EventHandler<RasterAttributionUpdate>? AttributionChanged;
@@ -78,7 +79,7 @@ internal sealed class RasterTileManager : IDisposable
         {
             lock (_sync)
             {
-                return _workers.Values.Count(worker => worker.IsProcessing);
+                return _workers.Values.Count(worker => worker.IsProcessing) + _tilesets.Count(w => !w.IsIdle);
             }
         }
     }
@@ -103,7 +104,7 @@ internal sealed class RasterTileManager : IDisposable
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 if (_scene is not null &&
-                    _workers.Values.All(worker => worker.IsIdle))
+                    _workers.Values.All(worker => worker.IsIdle) && _tilesets.All(w => w.IsIdle))
                 {
                     return;
                 }
@@ -368,7 +369,7 @@ internal sealed class RasterTileManager : IDisposable
     /// Removed workers are disposed outside the manager lock. Source equality keys may
     /// contain private configuration and are compared only in process, never logged.
     /// </remarks>
-    internal void SetLayers(IReadOnlyList<TileLayerSnapshot> layers)
+    internal void SetLayers(IReadOnlyList<TileLayerSnapshot> layers, LayerRenderSnapshot[]? plan = null)
     {
         List<LayerWorker> removed = [];
         List<SourceReset> reset = [];
@@ -381,6 +382,7 @@ internal sealed class RasterTileManager : IDisposable
                 return;
             }
 
+            SetTilesets(plan ?? []);
             HashSet<long> current = layers.Select(layer => layer.RuntimeId).ToHashSet();
             foreach (long id in _workers.Keys.Where(id => !current.Contains(id)).ToArray())
             {
@@ -459,6 +461,7 @@ internal sealed class RasterTileManager : IDisposable
         lock (_sync)
         {
             _scene = scene;
+            UpdateTilesetCamera(scene);
             foreach (LayerWorker worker in _workers.Values)
             {
                 worker.UpdateScene(scene, _suspended);
@@ -476,6 +479,7 @@ internal sealed class RasterTileManager : IDisposable
         {
             resumed = _suspended;
             _suspended = false;
+            StartTilesets();
             foreach (LayerWorker worker in _workers.Values)
             {
                 worker.UpdateScene(_scene, false);
@@ -498,6 +502,7 @@ internal sealed class RasterTileManager : IDisposable
         {
             suspended = !_suspended;
             _suspended = true;
+            StopTilesets();
             foreach (LayerWorker worker in _workers.Values)
             {
                 worker.Suspend();
@@ -523,6 +528,7 @@ internal sealed class RasterTileManager : IDisposable
             }
             _suspended = true;
             _scene = null;
+            SetTilesets([]);
             workers = _workers.Values.ToArray();
             _workers.Clear();
         }
@@ -554,6 +560,7 @@ internal sealed class RasterTileManager : IDisposable
                 return;
             }
             _disposed = true;
+            SetTilesets([]);
             workers = _workers.Values.ToArray();
             _workers.Clear();
         }
@@ -564,6 +571,7 @@ internal sealed class RasterTileManager : IDisposable
             _renderer.RemoveRasterTileSource(worker.RuntimeId);
         }
         _renderer.RasterTileResourcesInvalidated -= OnRasterTileResourcesInvalidated;
+        _renderer.DisplayedCameraChanged -= UpdateTilesetCamera;
         _networkSlots.Dispose();
         MapControlEventSource.Log.RenderingSuspended(reason);
     }
@@ -589,6 +597,8 @@ internal sealed class RasterTileManager : IDisposable
             {
                 return;
             }
+            StopTilesets();
+            StartTilesets();
             foreach (LayerWorker worker in _workers.Values)
             {
                 worker.InvalidateDevice();

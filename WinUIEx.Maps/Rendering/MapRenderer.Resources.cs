@@ -126,6 +126,8 @@ internal sealed partial class MapRenderer : DirectXRenderer
     /// </remarks>
     protected override void ReleaseRendererResources()
     {
+        ReleaseSplatResources();
+        _splatFrames.Clear();
         ReleaseExtrusions();
         ReleaseLineComposite();
         MapControlEventSource.Log.DeviceResourcesReleased(
