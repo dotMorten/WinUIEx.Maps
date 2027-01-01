@@ -23,11 +23,11 @@ $package = $manifest.Package
 $package.Identity.Name = 'dotMorten.WinUIEx.Maps.MapSample'
 $package.Identity.Version = "$identityVersion"
 $package.Identity.Publisher = $Publisher
-$package.Properties.DisplayName = 'MapSample'
+$package.Properties.DisplayName = 'WinUIEx.Maps Samples'
 $package.Properties.PublisherDisplayName = $PublisherDisplayName
 $visuals = $package.Applications.Application.VisualElements
-$visuals.SetAttribute('DisplayName', 'MapSample')
-$visuals.SetAttribute('Description', 'WinUIEx.Maps samples')
+$visuals.SetAttribute('DisplayName', $package.Properties.DisplayName)
+$visuals.SetAttribute('Description', $package.Properties.DisplayName)
 [void]$package.RemoveChild($package.PhoneIdentity)
 
 $namespace = 'http://schemas.microsoft.com/appx/manifest/uap/windows10/13'

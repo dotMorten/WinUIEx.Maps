@@ -11,7 +11,9 @@ try {
     }
 
     [xml]$dev = Get-Content "$PSScriptRoot\..\Package.appxmanifest" -Raw
-    if ($dev.Package.Properties.AutoUpdate -or $dev.Package.Properties.DisplayName -ne 'MapSample - Dev') {
+    if ($dev.Package.Properties.AutoUpdate -or
+        $dev.Package.Properties.DisplayName -cne 'WinUIEx.Maps Samples - Dev' -or
+        $dev.Package.Applications.Application.VisualElements.DisplayName -cne 'WinUIEx.Maps Samples - Dev') {
         throw 'Local builds must remain separate from the auto-update channel.'
     }
     foreach ($version in '1.2.3','1.2.4') {
@@ -22,8 +24,8 @@ try {
         $package = $manifest.Package
         $base = 'https://github.com/dotMorten/WinUIEx.Maps/releases/download'
         if ($package.Identity.Name -eq $dev.Package.Identity.Name -or
-            $package.Properties.DisplayName -cne 'MapSample' -or
-            $package.Applications.Application.VisualElements.DisplayName -cne 'MapSample' -or
+            $package.Properties.DisplayName -cne 'WinUIEx.Maps Samples' -or
+            $package.Applications.Application.VisualElements.DisplayName -cne 'WinUIEx.Maps Samples' -or
             $package.Properties.AutoUpdate.AppInstaller.File -cne 'Update.appinstaller' -or
             $package.Identity.Publisher -cne $publisher -or $package.Identity.Version -cne "$version.0" -or
             $installer.MainBundle.Name -cne $package.Identity.Name -or $installer.MainBundle.Publisher -cne $publisher -or

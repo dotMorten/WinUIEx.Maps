@@ -25,6 +25,7 @@ public sealed partial class MainWindow : Window
     {
         WinUIEx.WindowManager.Get(this).PersistenceId = "MainWindow";
         InitializeComponent();
+        AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"));
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
         AppTitleBar.ActualThemeChanged += (_, _) => UpdateTitleBarTheme();
