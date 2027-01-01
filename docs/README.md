@@ -9,6 +9,7 @@ accessible application design.
 | [Map elements and interaction](map-elements-and-interaction.md) | Add icons, lines, and polygons, then implement hover, click, and context actions. |
 | [Identify features and map elements](identify.md) | Find the nearest painted feature or drill through overlapping layers to inspect attributes and geometry. |
 | [Azure traffic and weather](azure-traffic-and-weather.md) | Add traffic flow, interactive incidents, and radar or infrared weather overlays. |
+| [OGC 3D Tiles (Gaussian splats)](ogc-3d-tiles.md) | Stream a 3D scan or open a local tileset, then orbit the scene. |
 | [Custom raster tiles](custom-raster-tiles.md) | Add an XYZ, TMS, quadkey, or bounding-box raster source, starting with OpenStreetMap. |
 | [Custom vector tiles](custom-vector-tiles.md) | Render Mapbox Vector Tile data with a Style Specification, sprites, and glyphs. |
 | [Configuration and accessibility](configuration-and-accessibility.md) | Configure language, layers, themes, text scaling, animation behavior, and automation. |

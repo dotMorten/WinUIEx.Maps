@@ -47,8 +47,11 @@ Every layer supports:
 - `Attribution`
 - `AttributionLink`
 
-Tile layers add source URLs, headers, bounds, source/display zoom ranges, tile size, row
+`TileLayer` adds source URLs, headers, bounds, source/display zoom ranges, tile size, row
 scheme, subdomains, and fade duration.
+
+[`Ogc3DTilesLayer`](ogc-3d-tiles.md) uses a single `Source` URI for a 3D tileset
+manifest, local directory, or local `.3tz` archive rather than a tile URL template.
 
 `AzureTrafficLayer` and `AzureWeatherLayer` instead derive from the public abstract `AzureTileLayer`.
 They expose only Azure-specific options, inherit the map's token/language, and aggregate
