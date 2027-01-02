@@ -6,13 +6,13 @@
     xmlns:local="using:MapSample.Samples.CustomLocalData"
     xmlns:map="using:WinUIEx.Maps">
 
-    <Grid RowDefinitions="Auto,Auto,Auto,*">
+    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
         <Grid Margin="32,24,32,16" ColumnDefinitions="*,Auto" ColumnSpacing="16">
             <StackPanel Spacing="4">
                 <TextBlock
                     AutomationProperties.AutomationId="Ogc3DTilesPage"
                     Style="{StaticResource TitleTextBlockStyle}"
-                    Text="3D Tiles (Gaussian Splats)"
+                    Text="3D Tiles"
                     TextWrapping="Wrap" />
                 <TextBlock TextWrapping="Wrap"
                     Text="Hold Shift and drag left or right to rotate, or up and down to tilt around the point you clicked." />
@@ -30,9 +30,21 @@
                 <x:String>CesiumJS Tower (local folder)</x:String>
                 <x:String>Driva Bridge (local .3tz)</x:String>
                 <x:String>McDowell Courthouse (local .3tz)</x:String>
+                <x:String>Google Maps 3D Tiles</x:String>
             </ComboBox>
         </Grid>
         <local:DownloadPanel x:Name="Downloads" Grid.Row="1" Margin="32,0,32,16" Visibility="Collapsed" />
+        <Grid x:Name="GooglePrompt" Grid.Row="1" Margin="32,0,32,16"
+              ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
+              ColumnSpacing="8" Visibility="Collapsed">
+            <PasswordBox x:Name="GoogleKey" Header="Google Maps API key (charges may apply)" PasswordRevealMode="Hidden"
+                         AutomationProperties.AutomationId="Ogc3DTilesGoogleKey" />
+            <Button x:Name="LoadGoogle" Grid.Column="1" Content="Set API Key" VerticalAlignment="Bottom"
+                    AutomationProperties.AutomationId="Ogc3DTilesLoadGoogle"
+                    Click="LoadGoogle_Click" />
+            <TextBlock x:Name="GoogleMessage" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,4,0,0"
+                       TextWrapping="Wrap" Visibility="Collapsed" />
+        </Grid>
         <InfoBar
             x:Name="BasemapNotice"
             Grid.Row="2"
@@ -45,8 +57,13 @@
         <map:MapControl
             x:Name="Map"
             Grid.Row="3"
-            Margin="32,0,32,32"
+            Margin="32,0,32,0"
             AutomationProperties.AutomationId="MapSurface"
             MapStyle="Blank" />
+        <Grid Grid.Row="4" Margin="32,0,32,32">
+            <TextBlock x:Name="GoogleFooter" Text="Google Maps" FontSize="14" FontWeight="Medium"
+                       Margin="0,4" Visibility="Collapsed"
+                       AutomationProperties.AutomationId="Ogc3DTilesGoogleBrand" />
+        </Grid>
     </Grid>
 </Page>

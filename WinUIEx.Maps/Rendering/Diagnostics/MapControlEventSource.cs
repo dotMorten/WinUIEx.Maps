@@ -2283,4 +2283,74 @@ internal sealed class MapControlEventSource : EventSource
         if (IsEnabled(EventLevel.Verbose, Keywords.Tiles | Keywords.Frames))
             WriteEvent(108, visibleSplats, accepted);
     }
+
+    [Event(109, Level = EventLevel.Verbose, Keywords = Keywords.Tiles | Keywords.Frames)]
+    public void Ogc3DMeshFrame(int tiles, int triangles, long residentBytes, double uploadMilliseconds)
+    {
+        if (IsEnabled(EventLevel.Verbose, Keywords.Tiles | Keywords.Frames))
+            WriteEvent(109, tiles, triangles, residentBytes, uploadMilliseconds);
+    }
+
+    [Event(110, Level = EventLevel.Warning, Keywords = Keywords.Tiles | Keywords.Errors)]
+    public void Ogc3DRequestFailed(int depth, int statusCode, bool manifest)
+    {
+        if (IsEnabled(EventLevel.Warning, Keywords.Tiles | Keywords.Errors))
+            WriteEvent(110, depth, statusCode, manifest);
+    }
+
+    [Event(111, Level = EventLevel.Verbose, Keywords = Keywords.Tiles | Keywords.Cache)]
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "The fixed event payload contains only Int32 and Int64 primitives.")]
+    public unsafe void Ogc3DCacheLimit(int deferred, long residentBytes)
+    {
+        if (IsEnabled(EventLevel.Verbose, Keywords.Tiles | Keywords.Cache))
+        {
+            EventData* data = stackalloc EventData[2];
+            data[0] = new() { DataPointer = (IntPtr)(&deferred), Size = sizeof(int) };
+            data[1] = new() { DataPointer = (IntPtr)(&residentBytes), Size = sizeof(long) };
+            WriteEventCore(111, 2, data);
+        }
+    }
+
+    [Event(112, Level = EventLevel.Verbose, Keywords = Keywords.Tiles | Keywords.Frames)]
+    public void Ogc3DMeshFallback(int ancestors, int detailTiles)
+    {
+        if (IsEnabled(EventLevel.Verbose, Keywords.Tiles | Keywords.Frames))
+            WriteEvent(112, ancestors, detailTiles);
+    }
+
+    [Event(113, Level = EventLevel.Verbose, Keywords = Keywords.Camera | Keywords.Tiles)]
+    public void Ogc3DMeshPick(int trianglesTested, int hit)
+    {
+        if (IsEnabled(EventLevel.Verbose, Keywords.Camera | Keywords.Tiles))
+            WriteEvent(113, trianglesTested, hit);
+    }
+
+    [Event(114, Level = EventLevel.Verbose, Keywords = Keywords.Camera | Keywords.Tiles)]
+    public void Ogc3DSplatPick(int candidates, int hit)
+    {
+        if (IsEnabled(EventLevel.Verbose, Keywords.Camera | Keywords.Tiles))
+            WriteEvent(114, candidates, hit);
+    }
+
+    [Event(115, Level = EventLevel.Verbose, Keywords = Keywords.Camera | Keywords.Tiles)]
+    public void Ogc3DMeshPanCommit(int tiles, int newSurfaces)
+    {
+        if (IsEnabled(EventLevel.Verbose, Keywords.Camera | Keywords.Tiles))
+            WriteEvent(115, tiles, newSurfaces);
+    }
+
+    [Event(116, Level = EventLevel.Verbose, Keywords = Keywords.Tiles | Keywords.Cache)]
+    public void Ogc3DCacheTrim(long evicted, long residentBytes)
+    {
+        if (IsEnabled(EventLevel.Verbose, Keywords.Tiles | Keywords.Cache))
+            WriteEvent(116, evicted, residentBytes);
+    }
+
+    [Event(117, Level = EventLevel.Verbose, Keywords = Keywords.Tiles | Keywords.Frames)]
+    public void Ogc3DMeshBuffer(int selected, int missing)
+    {
+        if (IsEnabled(EventLevel.Verbose, Keywords.Tiles | Keywords.Frames))
+            WriteEvent(117, selected, missing);
+    }
 }

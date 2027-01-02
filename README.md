@@ -41,7 +41,7 @@ For AI coding agents: Before using or troubleshooting the WinUIEx.Maps NuGet pac
 - [Map elements and interaction](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/map-elements-and-interaction.md)
 - [Identify features and map elements](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/identify.md)
 - [Azure traffic and weather](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/azure-traffic-and-weather.md)
-- [OGC 3D Tiles (Gaussian splats)](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/ogc-3d-tiles.md)
+- [OGC 3D Tiles](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/ogc-3d-tiles.md)
 - [Custom raster tiles](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/custom-raster-tiles.md)
 - [Custom vector tiles](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/custom-vector-tiles.md)
 - [Configuration and accessibility](https://github.com/dotMorten/WinUIEx.Maps/blob/main/docs/configuration-and-accessibility.md)

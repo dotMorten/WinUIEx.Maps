@@ -1,5 +1,5 @@
 using System.IO.Compression;
-using System.Net;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Numerics;
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -10,6 +10,22 @@ namespace WinUIEx.Maps.Tests;
 [TestClass]
 public sealed class SpzDecoderTests
 {
+    [TestMethod]
+    public void BothDecodersDistinguishGlbContainerVersionFromGltfAssetVersion()
+    {
+        byte[] glb = SpzFixture.Glb();
+        glb[4] = 7;
+        foreach (var error in new[]
+        {
+            Assert.ThrowsExactly<InvalidDataException>(() => MeshDecoder.Decode(glb, default)),
+            Assert.ThrowsExactly<InvalidDataException>(() => SpzDecoder.Decode(glb, default)),
+        })
+        {
+            StringAssert.Contains(error.Message, "GLB version 7");
+            StringAssert.Contains(error.Message, "version 2");
+        }
+    }
+
     [TestMethod]
     public void LegacyBindingMatchesReferenceAndConvertsAxesOnce()
     {
@@ -112,7 +128,7 @@ public sealed class SpzDecoderTests
         const string stadium = services + "Denver_Mile_High_Stadium_Drone_3D_Gaussian_Splat/3DTilesServer/";
         const string drone = services + "Zurich_Drone_3D_Gaussian_Splat/3DTilesServer/4647_52463/";
         const string tower = "https://raw.githubusercontent.com/CesiumGS/cesium/main/Specs/Data/Cesium3DTiles/GaussianSplats/tower/0/0.glb";
-        using HttpClient client = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
+        using var client = new Windows.Web.Http.HttpClient();
         await Check(stadium + "L6/AJ/s_0_0_0_e_64_64_32.glb", 4753);
         await Check(drone + "L4/PB/s_64_0_0_e_128_128_32.glb", 4985);
         await Check(drone + "L0/PF/s_64_64_24_e_72_72_32.glb", 916);
@@ -120,7 +136,7 @@ public sealed class SpzDecoderTests
 
         async Task Check(string url, int count, bool degreeThree = false)
         {
-            var cloud = SpzDecoder.Decode(await client.GetByteArrayAsync(url), default);
+            var cloud = SpzDecoder.Decode((await client.GetBufferAsync(new Uri(url))).ToArray(), default);
             Assert.AreEqual(count, cloud.Points.Length);
             Assert.AreEqual(!degreeThree, cloud.Antialiased);
             Assert.AreEqual(degreeThree, cloud.GetColor(0, Vector3.UnitX) != cloud.GetColor(0, Vector3.UnitZ));

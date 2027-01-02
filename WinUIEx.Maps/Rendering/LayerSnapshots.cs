@@ -42,6 +42,7 @@ internal readonly record struct LayerRenderSnapshot(
 {
     internal VectorStyleState? StyleState { get; init; }
     internal Uri? TilesetSource { get; init; }
+    internal TilesetOptions? TilesetOptions { get; init; }
 }
 
 /// <summary>

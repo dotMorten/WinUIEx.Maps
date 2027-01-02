@@ -73,7 +73,7 @@ internal sealed partial class MapRenderer : DirectXRenderer
     private double _targetViewportHeight;
     private int _targetMaximumTileZoom = MapCamera.MaximumTileZoom;
     private double _textScaleFactor = 1;
-    private MapCenter _targetZoomAnchor;
+    private NavigationAnchor _targetZoomAnchor;
     private double _targetZoomAnchorHorizontalOffset;
     private double _targetZoomAnchorVerticalOffset;
     private bool _targetHasZoomAnchor;
@@ -161,9 +161,13 @@ internal sealed partial class MapRenderer : DirectXRenderer
                 _lastRequiredTiles.Clear();
             _layerRenderPlan = plan;
             _layerRenderPlanVersion++;
+            foreach (long id in _meshFrames.Keys.ToArray())
+                if (!plan.Any(layer => layer.RuntimeId == id && layer.IsVisible && layer.Opacity > 0))
+                    RemoveMeshes(id);
             foreach (long id in _splatFrames.Keys.ToArray())
                 if (!plan.Any(layer => layer.RuntimeId == id && layer.IsVisible && layer.Opacity > 0))
                     _splatFrames.Remove(id);
+            UpdatePickFrames();
             if (!plan.Any(layer => layer.Kind == LayerRenderKind.Ogc3DTiles))
                 ReleaseSplatResources();
         }
@@ -279,7 +283,8 @@ internal sealed partial class MapRenderer : DirectXRenderer
         double viewportWidth,
         double viewportHeight,
         double heading = 0,
-        double pitch = 0)
+        double pitch = 0,
+        NavigationAnchor? meshAnchor = null)
     {
         MapCenter targetCenter;
         lock (_cameraSync)
@@ -287,7 +292,7 @@ internal sealed partial class MapRenderer : DirectXRenderer
             double longitude = _hasPublishedCamera ? _publishedLongitude : _targetLongitude;
             double latitude = _hasPublishedCamera ? _publishedLatitude : _targetLatitude;
             double zoom = _hasPublishedCamera ? _publishedZoom : _targetZoom;
-            MapCenter anchor = MapCamera.LocationAtOffset(
+            NavigationAnchor anchor = meshAnchor ?? new NavigationAnchor(MapCamera.LocationAtOffset(
                 longitude,
                 latitude,
                 zoom,
@@ -295,9 +300,8 @@ internal sealed partial class MapRenderer : DirectXRenderer
                 verticalOffset,
                 heading,
                 pitch,
-                viewportHeight);
-            targetCenter = MapCamera.CenterForLocationAtOffset(
-                anchor,
+                viewportHeight));
+            targetCenter = anchor.CenterAt(
                 targetZoom,
                 horizontalOffset,
                 verticalOffset,
@@ -616,7 +620,9 @@ internal sealed partial class MapRenderer : DirectXRenderer
                 }
                 if (layer.Kind == LayerRenderKind.Ogc3DTiles)
                 {
-                    if (_splatFrames.TryGetValue(layer.RuntimeId, out var frame) && frame.Count != 0)
+                    if (_meshFrames.TryGetValue(layer.RuntimeId, out var mesh))
+                        DrawMeshes(context, mesh, activeScene, (float)layer.Opacity);
+                    else if (_splatFrames.TryGetValue(layer.RuntimeId, out var frame) && frame.Count != 0)
                         DrawSplats(context, frame, (float)layer.Opacity,
                             frame.Camera?.ReprojectTo(activeScene) ?? Matrix4x4.Identity);
                     continue;
@@ -919,8 +925,7 @@ internal sealed partial class MapRenderer : DirectXRenderer
             ZoomAnchor? zoomAnchor = _activeZoomAnchor;
             MapCenter displayCenter = zoomAnchor is null
                 ? _panAnimation.GetCenter(timestamp)
-                : MapCamera.CenterForLocationAtOffset(
-                    zoomAnchor.Value.Location,
+                : zoomAnchor.Value.Location.CenterAt(
                     _displayZoom,
                     zoomAnchor.Value.HorizontalOffset,
                     zoomAnchor.Value.VerticalOffset,
@@ -973,7 +978,7 @@ internal sealed partial class MapRenderer : DirectXRenderer
                 _displayHeading,
                 _displayPitch);
         }
-        _scene = scene;
+        Volatile.Write(ref _scene, scene);
         _frameSourceScenes.Add(tileZoom, scene);
         DisplayedCameraChanged?.Invoke(scene);
 
@@ -1096,7 +1101,7 @@ internal sealed partial class MapRenderer : DirectXRenderer
         double viewportWidth;
         double viewportHeight;
         int maximumTileZoom;
-        MapCenter zoomAnchor;
+        NavigationAnchor zoomAnchor;
         double zoomAnchorHorizontalOffset;
         double zoomAnchorVerticalOffset;
         bool hasZoomAnchor;
@@ -1370,7 +1375,7 @@ internal sealed partial class MapRenderer : DirectXRenderer
     /// an anchored zoom animation.
     /// </summary>
     private readonly record struct ZoomAnchor(
-        MapCenter Location,
+        NavigationAnchor Location,
         double HorizontalOffset,
         double VerticalOffset);
 

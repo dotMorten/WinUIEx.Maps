@@ -45,6 +45,50 @@ public sealed class Ogc3DTileSelectionTests
         Assert.AreEqual(typeof(MapLayer), typeof(Ogc3DTilesLayer).BaseType);
         Assert.AreEqual(typeof(Uri), typeof(Ogc3DTilesLayer).GetProperty("Source")!.PropertyType);
         Assert.IsNotNull(typeof(Ogc3DTilesLayer).GetField("SourceProperty"));
+        Assert.IsNull(typeof(Ogc3DTilesLayer).GetProperty("RequestQuery"));
+        Assert.IsNull(typeof(Ogc3DTilesLayer).GetField("RequestQueryProperty"));
+        Assert.AreEqual(typeof(Action<Windows.Web.Http.HttpRequestMessage>),
+            typeof(Ogc3DTilesLayer).GetProperty("HttpRequestTransform")!.PropertyType);
+        Assert.IsNull(typeof(Ogc3DTilesLayer).GetProperty("GroundElevation"));
+        Assert.IsNull(typeof(Ogc3DTilesLayer).GetField("GroundElevationProperty"));
+    }
+
+    [TestMethod]
+    public void ReservationsAllowAnActiveSetAboveTheSoftTargetWithoutOvercommitting()
+    {
+        const long mib = 1L << 20;
+        long resident = 900 * mib;
+        Assert.AreEqual(1, RasterTileManager.TilesetRequestSlots(resident, 100));
+        Assert.AreEqual(0, RasterTileManager.TilesetRequestSlots(resident + Ogc3DTileTree.MaxDecodedTileBytes, 101));
+        // A smaller completion releases the unused part of its reservation.
+        Assert.AreEqual(1, RasterTileManager.TilesetRequestSlots(resident + 10 * mib, 101));
+        Assert.AreEqual(8, RasterTileManager.TilesetRequestSlots(512 * mib, 100));
+        Assert.AreEqual(1, RasterTileManager.TilesetRequestSlots(512 * mib, 4095));
+    }
+
+    [TestMethod]
+    public void CoverageOnlyPassKeepsCoarseTilesAndSkipsOptionalChildRequests()
+    {
+        Uri uri = new("https://example.org/tile.glb");
+        Ogc3DTileNode Node(Uri? content, params Ogc3DTileNode[] children) =>
+            new(new(uri, null), 0, TileTransform.Identity, default, default, 10, 100, content, children);
+        var detail = Node(uri);
+        var coarse = Node(uri, detail);
+        var uncovered = Node(uri);
+        var root = Node(null, coarse, uncovered);
+        static bool Visible(Ogc3DTileNode node, out double error)
+        {
+            error = node.GeometricError;
+            return true;
+        }
+        var selection = new Ogc3DTileSelection();
+        Ogc3DTileSelection.Content? Lookup(Ogc3DTileNode node) => node == coarse ? new(null, 1, 2) : null;
+        selection.Update(root, Visible, Lookup, 100);
+        Assert.AreEqual(1, selection.MissingCoverageCount);
+        Assert.AreSequenceEqual(new[] { uncovered, detail }, selection.Missing);
+        selection.Update(root, Visible, Lookup, 0);
+        Assert.AreSame(uncovered, Assert.ContainsSingle(selection.Missing));
+        Assert.AreSame(coarse, Assert.ContainsSingle(selection.Visible));
     }
 
     [TestMethod]

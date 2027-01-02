@@ -29,7 +29,7 @@ internal sealed class Ogc3DLocalTiles : IDisposable
         string relative = Path.GetRelativePath(root, content.LocalPath);
         if (Path.IsPathRooted(relative) || relative.IndexOfAny([':', '\0']) >= 0 ||
             relative.Split('\\').Any(part => part.Length == 0 || part.EndsWith('.') || part.EndsWith(' ')))
-            throw new InvalidDataException();
+            throw new InvalidDataException("Local content must stay inside the tileset directory and use valid path segments without trailing dots or spaces.");
         return relative;
     }
 
@@ -44,7 +44,7 @@ internal sealed class Ogc3DLocalTiles : IDisposable
             {
                 path = Path.Combine(path, part);
                 if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidDataException();
+                    throw new InvalidDataException("Local tileset paths cannot traverse symbolic links or other reparse points.");
             }
             using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
                 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
@@ -56,7 +56,8 @@ internal sealed class Ogc3DLocalTiles : IDisposable
         try
         {
             _archive ??= ZipFile.OpenRead(_archivePath);
-            var entry = _archive.GetEntry(relative.Replace('\\', '/')) ?? throw new InvalidDataException();
+            var entry = _archive.GetEntry(relative.Replace('\\', '/')) ??
+                throw new InvalidDataException("The .3tz archive is missing a requested entry. Check the manifest paths and filename casing.");
             using var stream = entry.Open();
             return await ReadAsync(stream, entry.Length, limit, token);
         }
@@ -66,7 +67,7 @@ internal sealed class Ogc3DLocalTiles : IDisposable
     private static async Task<byte[]> ReadAsync(Stream stream, long length, int limit, CancellationToken token)
     {
         if (length <= 0 || length > limit)
-            throw new InvalidDataException();
+            throw new InvalidDataException($"Local tile resource is {length} bytes; expected 1 to {limit} bytes.");
         byte[] bytes = new byte[length];
         await stream.ReadExactlyAsync(bytes, token);
         return bytes;

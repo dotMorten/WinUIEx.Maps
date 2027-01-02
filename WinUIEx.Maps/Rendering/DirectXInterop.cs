@@ -848,11 +848,11 @@ internal static class DirectXInterop
     /// <summary>
     /// Binds the shared 16-bit index buffer used to draw map quads.
     /// </summary>
-    internal static unsafe void SetIndexBuffer(IntPtr context, IntPtr buffer)
+    internal static unsafe void SetIndexBuffer(IntPtr context, IntPtr buffer, DXGI_FORMAT format = DXGI_FORMAT.DXGI_FORMAT_R16_UINT)
     {
         IntPtr* vtable = *(IntPtr**)context;
         var method = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, DXGI_FORMAT, uint, void>)vtable[19];
-        method(context, buffer, DXGI_FORMAT.DXGI_FORMAT_R16_UINT, 0);
+        method(context, buffer, format, 0);
     }
 
     /// <summary>
@@ -968,10 +968,10 @@ internal static class DirectXInterop
     /// <summary>
     /// Draws one six-index quad from the currently bound geometry.
     /// </summary>
-    internal static unsafe void DrawIndexed(IntPtr context)
+    internal static unsafe void DrawIndexed(IntPtr context, uint count = 6)
     {
         IntPtr* vtable = *(IntPtr**)context;
-        ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, int, void>)vtable[12])(context, 6, 0, 0);
+        ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, int, void>)vtable[12])(context, count, 0, 0);
     }
 
     /// <summary>

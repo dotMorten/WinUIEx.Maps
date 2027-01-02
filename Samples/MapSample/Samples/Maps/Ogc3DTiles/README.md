@@ -1,8 +1,16 @@
-# 3D Tiles (Gaussian splats)
+# 3D Tiles
 
-Open **Maps → 3D Tiles (Gaussian Splats)** to explore the Zurich survey. Choose **Denver – Mile High Stadium** to orbit the seating bowl or **CesiumJS Tower** to inspect a single object. The [page](Ogc3DTilesPage.xaml.cs) resets the camera and changes the source and credit on the same layer.
+Open **Maps → 3D Tiles** to explore the Zurich Gaussian splat survey. Choose **Denver – Mile High Stadium** to orbit the seating bowl or **CesiumJS Tower** to inspect a single object. The [page](Ogc3DTilesPage.xaml.cs) resets the camera and changes the source and credit on the same layer.
 
-Save an Azure Maps key on **Home** before opening the page to show [satellite imagery](../Basemap) beneath all scenes. The page uses `MapStyle.Satellite` with a key and `MapStyle.Blank` without one. The key is assigned only to `Map.MapServiceToken`, never to the tileset URLs.
+Save an Azure Maps key on **Home** before opening the page to show [satellite imagery](../Basemap) beneath the Gaussian splat scenes. The page uses `MapStyle.Satellite` with a key and `MapStyle.Blank` without one. The Azure key is assigned only to `Map.MapServiceToken`, never to the tileset URLs.
+
+## Google Photorealistic 3D Tiles (optional, billable)
+
+1. Enable the [Map Tiles API](https://developers.google.com/maps/documentation/tile/get-api-key) in a Google Cloud project with billing enabled. Restrict the key to that API.
+2. Select **Google Maps 3D Tiles**, enter the key and choose **Set API Key**. This saves the key in Windows Credential Locker and refreshes the current view.
+3. With a saved key, selecting this scene automatically loads Seattle and starts billable requests, even after restarting the app. Clear the field to unload the scene and delete the saved key.
+
+This online-only scene shows a textured city mesh on `MapStyle.Blank`, even with an Azure key. The layer estimates local ground automatically as you travel. `MapControl` displays mesh copyright strings in its standard attribution area. The sample shows Google Maps branding below the map. Keep both visible and follow the [Map Tiles API policies](https://developers.google.com/maps/documentation/tile/policies), including restrictions on caching and offline use.
 
 ## Start with a tileset, not a tile template
 
@@ -40,7 +48,7 @@ Each splat represents a soft patch of color with a position, size, orientation a
 
 Tower stores 286,868 splats in one GLB. Its degree-three spherical harmonics let a splat’s color vary with the viewing direction. Orbit the tower to see how the view changes without loading a more detailed child tile.
 
-These examples use SPZ-compressed Gaussian splats in glTF content. Support for this profile does not imply support for every 3D Tiles format. The layer aligns the survey to a flat map using one estimated ground elevation, so sloping streets may not line up everywhere.
+The splat examples use SPZ-compressed Gaussian splats in glTF content. Support for this profile does not imply support for every 3D Tiles format. The layer aligns the survey to a flat map using one estimated ground elevation, so sloping streets may not line up everywhere.
 
 ## Data and credits
 

@@ -11,6 +11,7 @@ internal sealed record SplatFrame(SplatInstance[] Instances, bool LinearColor)
     internal int Count { get; init; } = Instances.Length;
     internal SplatCamera? Camera { get; init; }
     internal float Contrast { get; init; } = 1;
+    internal bool Retired { get; set; }
 }
 
 // One sequential producer per tileset. Thread-pool continuations otherwise leave
@@ -37,6 +38,9 @@ internal sealed class SplatCamera
     private readonly double _world, _x, _y, _ground;
     private readonly Matrix4x4 _orientation;
     private readonly MapScene _scene;
+    private readonly TileVector _target;
+    private readonly double _footprint;
+    private readonly float _maxTop;
 
     internal SplatCamera(MapScene scene, double ground)
     {
@@ -47,6 +51,11 @@ internal sealed class SplatCamera
         _y = MapCamera.LatitudeToWorldY(scene.Latitude);
         _half = new((float)scene.ViewportWidth / 2, (float)scene.ViewportHeight / 2);
         _distance = (float)MapCamera.GetPerspectiveDistance(scene.ViewportHeight);
+        // As in MapCamera.GetMapPlaneViewportBounds, keep overscan below the horizon.
+        _maxTop = scene.Pitch > 0 ? (float)(.75 * _distance / Math.Tan(scene.Pitch * Math.PI / 180)) : float.PositiveInfinity;
+        _target = TileVector.FromGeodetic(scene.Latitude, scene.Longitude, ground);
+        _footprint = 40075016.68557849 * Math.Cos(scene.Latitude * Math.PI / 180) / _world *
+            _half.Length() * (1 + 8 * Math.Sin(scene.Pitch * Math.PI / 180));
         _orientation = Matrix4x4.CreateScale(1, -1, 1) *
             Matrix4x4.CreateRotationZ((float)(-scene.Heading * Math.PI / 180)) *
             Matrix4x4.CreateRotationX((float)(scene.Pitch * Math.PI / 180));
@@ -59,22 +68,31 @@ internal sealed class SplatCamera
             a.Zoom == b.Zoom && a.Heading == b.Heading && a.Pitch == b.Pitch &&
             a.ViewportWidth == b.ViewportWidth && a.ViewportHeight == b.ViewportHeight);
 
+    internal static bool CanPublishMesh(MapScene? current, MapScene selected) =>
+        SameView(current, selected) || (current != null && current.Heading == selected.Heading &&
+            current.Pitch == selected.Pitch && double.IsFinite(PanError(selected, current)));
+
+    private static double PanError(MapScene selected, MapScene current)
+    {
+        if (selected.Zoom != current.Zoom || selected.ViewportWidth != current.ViewportWidth ||
+            selected.ViewportHeight != current.ViewportHeight)
+            return double.PositiveInfinity;
+        double world = MapCamera.TileSize * Math.Pow(2, selected.Zoom);
+        double dx = MapCamera.LongitudeToWorldX(current.Longitude) - MapCamera.LongitudeToWorldX(selected.Longitude);
+        dx = (dx - Math.Round(dx)) * world;
+        double dy = (MapCamera.LatitudeToWorldY(current.Latitude) - MapCamera.LatitudeToWorldY(selected.Latitude)) * world;
+        double offset = dx * dx + dy * dy;
+        double limit = (selected.ViewportWidth * selected.ViewportWidth + selected.ViewportHeight * selected.ViewportHeight) / 4;
+        return offset > limit ? double.PositiveInfinity : offset / Math.Max(1, limit);
+    }
+
     // A continuous orbit can outpace every sort. Prefer the closer camera, but
     // never substitute a distant footprint or a different level of detail.
     internal double OrbitError(MapScene current)
     {
-        if (_scene.Zoom != current.Zoom || _scene.ViewportWidth != current.ViewportWidth ||
-            _scene.ViewportHeight != current.ViewportHeight)
-            return double.PositiveInfinity;
-        double dx = MapCamera.LongitudeToWorldX(current.Longitude) - _x;
-        dx = (dx - Math.Round(dx)) * _world;
-        double dy = (MapCamera.LatitudeToWorldY(current.Latitude) - _y) * _world;
-        double offset = dx * dx + dy * dy;
-        if (offset > _half.LengthSquared())
-            return double.PositiveInfinity;
         double heading = MapCamera.ShortestHeadingDelta(_scene.Heading, current.Heading) * Math.PI / 180;
         double pitch = (_scene.Pitch - current.Pitch) * Math.PI / 180;
-        return offset / Math.Max(1, _half.LengthSquared()) + heading * heading + pitch * pitch;
+        return PanError(_scene, current) + heading * heading + pitch * pitch;
     }
 
     internal Matrix4x4 ReprojectTo(MapScene scene)
@@ -118,18 +136,45 @@ internal sealed class SplatCamera
         return (p.X * p.X + p.Y * p.Y) * k * k / Math.Max(1, _half.LengthSquared());
     }
 
-    internal bool Visible(Ogc3DTileNode node, out double error)
+    internal bool Visible(Ogc3DTileNode node, out double error) => Visible(node, false, out error);
+
+    internal bool ProbeGround(Ogc3DTileNode node, out double error) => Visible(node, true, out error);
+
+    internal bool MeshBuffer(Ogc3DTileNode node, out double error)
     {
-        var p = View(node.Center, out float scale);
+        if (Visible(node, false, out error, 256))
+            return true;
+        if (!Visible(node, false, out error, 512))
+            return false;
+        // Keep the first renderable ancestor in the outer ring, not its detail.
+        if (node.Radius <= 10000)
+            error = 0;
+        return true;
+    }
+
+    private bool Visible(Ogc3DTileNode node, bool probeGround, out double error, float margin = 0)
+    {
+        // A continental box can have its center deep inside the Earth. Its tangent
+        // plane is not a useful approximation of the map near the camera.
+        if (node.Radius > 10000)
+        {
+            error = node.GeometricError * _world / 40075016.68557849;
+            double footprint = margin == 0 ? _footprint :
+                _footprint * (_half + new Vector2(margin)).Length() / Math.Max(1, _half.Length());
+            return node.Bounds.IntersectsSphere(_target, footprint + 2000);
+        }
+        // Before local ground is known, high terrain can be above the eye.
+        var p = View(probeGround ? node.Center with { Height = _ground } : node.Center, out float scale);
         Vector3 a = Vector3.TransformNormal(node.HalfAxisX, _orientation) * scale;
         Vector3 b = Vector3.TransformNormal(node.HalfAxisY, _orientation) * scale;
         Vector3 c = Vector3.TransformNormal(node.HalfAxisZ, _orientation) * scale;
         float z = _distance - p.Z;
         float depthRadius = MathF.Abs(a.Z) + MathF.Abs(b.Z) + MathF.Abs(c.Z);
         error = node.GeometricError * scale * _distance / Math.Max(1, z - depthRadius);
+        float width = _half.X + margin, height = _half.Y + margin;
         return z + depthRadius > 1 &&
-            Inside(new(_distance, 0, _half.X)) && Inside(new(-_distance, 0, _half.X)) &&
-            Inside(new(0, _distance, _half.Y)) && Inside(new(0, -_distance, _half.Y));
+            Inside(new(_distance, 0, width)) && Inside(new(-_distance, 0, width)) &&
+            Inside(new(0, _distance, height)) && Inside(new(0, -_distance, Math.Min(height, _maxTop)));
 
         // Project all three half axes onto each frustum plane. A bounding sphere
         // for a long, narrow tile can otherwise admit entire offscreen subtrees.
@@ -244,13 +289,13 @@ internal sealed partial class MapRenderer
         await _pendingRasterUploadCapacity.WaitAsync(token);
         try
         {
-            SplatInstance[] retired;
+            SplatFrame? displayed;
             lock (RenderLock)
             {
                 if (token.IsCancellationRequested || epoch != _deviceEpoch || _scene is not { } current ||
                     !_layerRenderPlan.Any(l => l.RuntimeId == id && l.IsVisible && l.Opacity > 0))
                     return frame.Instances;
-                var displayed = _splatFrames.GetValueOrDefault(id);
+                displayed = _splatFrames.GetValueOrDefault(id);
                 if (!SplatCamera.SameView(current, scene))
                 {
                     if (frame.Camera is not { } camera || frame.Count == 0 ||
@@ -263,11 +308,19 @@ internal sealed partial class MapRenderer
                     if (!useFrame)
                         return frame.Instances;
                 }
-                retired = displayed?.Instances ?? [];
+                RemoveMeshes(id);
                 _splatFrames[id] = frame;
+                UpdatePickFrames();
             }
             RequestRender();
-            return retired;
+            if (displayed is null || ReferenceEquals(displayed, frame))
+                return [];
+            // Wait for any in-flight pointer read outside the render lock.
+            lock (displayed)
+            {
+                displayed.Retired = true;
+                return displayed.Instances;
+            }
         }
         finally { _pendingRasterUploadCapacity.Release(); }
     }

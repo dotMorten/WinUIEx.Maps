@@ -12,6 +12,65 @@ public sealed class SplatRenderingTests
             color, new(0, 0, 0, depth));
 
     [TestMethod]
+    public async Task NavigationTracksOpaqueRoofThroughRetainedOrbitPanAndZoom()
+    {
+        using MapRenderer renderer = new();
+        renderer.InitializeOffscreenForBenchmark(320, 240);
+        renderer.SetLayerRenderPlan([new(LayerRenderKind.Ogc3DTiles, 0, 1, true, 1, TimeSpan.Zero, 0, 24, 0, 256)]);
+        renderer.SetCameraTargetImmediately(0, 0, 18, 320, 240, 20, 45);
+        renderer.RenderOffscreenFrameForBenchmark();
+        var scene = MapCamera.CreateScene(0, 0, 18d, 320d, 240d, 20, 45);
+        float distance = (float)MapCamera.GetPerspectiveDistance(240);
+        SplatInstance Point(float depth, float alpha) =>
+            Ellipse(new(184, 120), new(3, 1), new(0, 2), new(1, 1, 1, alpha), depth);
+        SplatInstance[] instances = [
+            Point(distance, 1), Point(distance - 40, .4f), Point(distance - 40, .4f),
+            Point(distance - 80, .02f), Point(distance - 90, 1)
+        ];
+        SplatFrame frame = new(instances, false) { Camera = new(scene, 0), Count = 4 };
+        await renderer.PublishSplatsAsync(1, scene, frame, default);
+        renderer.RenderOffscreenFrameForBenchmark();
+        var hit = renderer.PickNavigationAnchor(24, 0, 240)!.Value;
+        double world = MapCamera.TileSize * Math.Pow(2, 18);
+        Assert.AreEqual(40 / Math.Sqrt(2), hit.Elevation * world, .001);
+        Assert.IsNull(renderer.PickNavigationAnchor(24, 9, 240));
+
+        foreach (var (zoom, x, y, heading, pitch) in new[] { (18d, 24, 0, 115, 55), (19d, -32, 15, 115, 55) })
+        {
+            var center = hit.CenterAt(zoom, x, y, heading, pitch, 240);
+            renderer.SetCameraTargetImmediately(center.Longitude, center.Latitude, zoom, 320, 240, heading, pitch);
+            renderer.RenderOffscreenFrameForBenchmark();
+            var next = renderer.PickNavigationAnchor(x, y, 240)!.Value;
+            Assert.AreEqual(hit.Elevation * world, next.Elevation * world, .001);
+            Assert.AreEqual(hit.Location.Longitude, next.Location.Longitude, 1e-8);
+            Assert.AreEqual(hit.Location.Latitude, next.Location.Latitude, 1e-8);
+        }
+        renderer.SetLayerRenderPlan([]);
+        Assert.IsNull(renderer.PickNavigationAnchor(-32, 15, 240));
+    }
+
+    [TestMethod]
+    public async Task NavigationRejectsTransparentTailsAndShaderDiscardedSplats()
+    {
+        using MapRenderer renderer = new();
+        renderer.InitializeOffscreenForBenchmark(96, 64);
+        renderer.SetLayerRenderPlan([new(LayerRenderKind.Ogc3DTiles, 0, 1, true, 1, TimeSpan.Zero, 0, 24, 0, 256)]);
+        renderer.SetCameraTargetImmediately(0, 0, 18, 96, 64);
+        renderer.RenderOffscreenFrameForBenchmark();
+        var scene = MapCamera.CreateScene(0, 0, 18d, 96d, 64d);
+        var point = Ellipse(new(48, 32), new(2, 0), new(0, 2), Vector4.One, 60);
+        SplatInstance[] instances = [
+            point, point with { Screen = new(225, 0, 225, 0) },
+            point with { Screen = new(.001f, 0, .001f, -.3f), Center = new(53, 32) }
+        ];
+        await renderer.PublishSplatsAsync(1, scene, new(instances, false), default);
+        Assert.IsNotNull(renderer.PickNavigationAnchor(0, 0, 64));
+        Assert.IsNull(renderer.PickNavigationAnchor(5, 0, 64));
+        await renderer.PublishSplatsAsync(1, scene, new([], false), default);
+        Assert.IsNull(renderer.PickNavigationAnchor(0, 0, 64));
+    }
+
+    [TestMethod]
     public async Task RecycledStorageUploadsNewFrameAndIgnoresUnusedTail()
     {
         using MapRenderer renderer = new();

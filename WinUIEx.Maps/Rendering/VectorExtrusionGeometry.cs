@@ -131,7 +131,7 @@ internal sealed unsafe class ExtrusionMeshBuffer : IDisposable
             var grown = (VectorExtrusionVertex*)NativeMemory.Realloc(
                 _vertices, (nuint)(capacity * sizeof(VectorExtrusionVertex)));
             if (grown is null)
-                throw new OutOfMemoryException();
+                throw new OutOfMemoryException($"Could not grow the vector extrusion buffer to {capacity} vertices.");
             Interlocked.Add(ref MapRenderer.NativeGeometryBuffer.AllocatedBytes, (long)capacity * sizeof(VectorExtrusionVertex));
             Interlocked.Add(ref MapRenderer.NativeGeometryBuffer.ReleasedBytes, (long)_capacity * sizeof(VectorExtrusionVertex));
             _vertices = grown;

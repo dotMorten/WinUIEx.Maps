@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Threading.Tasks;
 using Windows.Devices.Geolocation;
+using Windows.Security.Credentials;
 using Windows.Storage;
 using WinUIEx.Maps;
 
@@ -13,21 +14,36 @@ public sealed partial class Ogc3DTilesPage : Page
 {
     private const string ArcGisServices = "https://tiles.arcgis.com/tiles/uujCiiEZAflDbdxE/arcgis/rest/services/";
     private const string TowerPath = "cfb746ade06198cbd4f20a7541c90ed2e4675d5d/Specs/Data/Cesium3DTiles/GaussianSplats/tower";
+    private const int GoogleScene = 6;
+    private const string GoogleResource = "WinUIEx.Maps.MapSample.GoogleMapTiles";
+    private const string GoogleAccount = "ApiKey";
     private readonly Ogc3DTilesLayer _layer = new();
+    private bool _googleKeyHasText;
 
     public Ogc3DTilesPage()
     {
         InitializeComponent();
         Map.MapServiceToken = MapServiceTokenStore.Current;
-        Map.MapStyle = string.IsNullOrWhiteSpace(Map.MapServiceToken) ? MapStyle.Blank : MapStyle.Satellite;
-        BasemapNotice.IsOpen = Map.MapStyle == MapStyle.Blank;
         ScenePicker.SelectedIndex = 1;
+        GoogleKey.PasswordChanged += GoogleKey_PasswordChanged;
         Map.Layers.Add(_layer);
     }
 
     private void ScenePicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        bool offline = ScenePicker.SelectedIndex >= 3;
+        // Detach the old host before changing request credentials.
+        _layer.Source = null;
+        _layer.HttpRequestTransform = null;
+        _layer.Attribution = string.Empty;
+        _layer.AttributionLink = null;
+
+        bool google = ScenePicker.SelectedIndex == GoogleScene;
+        bool offline = ScenePicker.SelectedIndex is >= 3 and <= 5;
+        Map.MapStyle = google || string.IsNullOrWhiteSpace(Map.MapServiceToken) ? MapStyle.Blank : MapStyle.Satellite;
+        BasemapNotice.IsOpen = !google && Map.MapStyle == MapStyle.Blank;
+        GooglePrompt.Visibility = google ? Visibility.Visible : Visibility.Collapsed;
+        SetGoogleKey(string.Empty);
+        GoogleFooter.Visibility = Visibility.Collapsed;
         Downloads.Visibility = offline ? Visibility.Visible : Visibility.Collapsed;
         Uri? source = null;
         SavedTileset? download = null;
@@ -72,13 +88,33 @@ public sealed partial class Ogc3DTilesPage : Page
                 download = SavedTileset.Archive(ApplicationData.Current.LocalCacheFolder.Path,
                     "McDowell County Courthouse", "5fae51fb43bc462296fb86ff71ae2cd8", 40_342_868);
                 break;
+            case GoogleScene:
+                Map.Center = new Geopoint(new BasicGeoposition { Latitude = 47.608, Longitude = -122.335 });
+                Map.ZoomLevel = 17;
+                SetGoogleError(null);
+                try
+                {
+                    SetGoogleKey(new PasswordVault().Retrieve(GoogleResource, GoogleAccount).Password);
+                }
+                catch (Exception ex) when (ex.HResult == unchecked((int)0x80070490)) { } // No saved key.
+                catch (Exception)
+                {
+                    SetGoogleError("Could not read the saved key. Enter it again.");
+                }
+                break;
             default:
                 return;
         }
 
         Map.Pitch = 55;
         Map.Heading = 20;
-        if (download != null)
+        if (google)
+        {
+            string key = GoogleKey.Password.Trim();
+            if (key.Length > 0)
+                ApplyGoogleKey(key);
+        }
+        else if (download != null)
         {
             if (download.ItemLink != null)
                 _layer.AttributionLink = download.ItemLink;
@@ -86,6 +122,85 @@ public sealed partial class Ogc3DTilesPage : Page
         }
         else
             _layer.Source = source;
+    }
+
+    private void SetGoogleError(string? error)
+    {
+        GoogleMessage.Text = error ?? string.Empty;
+        GoogleMessage.Visibility = string.IsNullOrEmpty(error) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void SetGoogleKey(string key)
+    {
+        // Set the baseline before PasswordChanged so only a user clear removes the credential.
+        _googleKeyHasText = key.Length > 0;
+        GoogleKey.Password = key;
+    }
+
+    private void GoogleKey_PasswordChanged(object sender, RoutedEventArgs e)
+    {
+        if (ScenePicker.SelectedIndex != GoogleScene)
+            return;
+
+        bool hasText = GoogleKey.Password.Length > 0;
+        bool cleared = _googleKeyHasText && !hasText;
+        _googleKeyHasText = hasText;
+        SetGoogleError(null);
+        if (!cleared)
+            return;
+
+        _layer.Source = null;
+        _layer.HttpRequestTransform = null;
+        GoogleFooter.Visibility = Visibility.Collapsed;
+        try
+        {
+            var vault = new PasswordVault();
+            vault.Remove(vault.Retrieve(GoogleResource, GoogleAccount));
+        }
+        catch (Exception ex) when (ex.HResult == unchecked((int)0x80070490)) { } // Already absent.
+        catch (Exception)
+        {
+            SetGoogleError("Could not remove the saved key. Try again.");
+        }
+    }
+
+    private void LoadGoogle_Click(object sender, RoutedEventArgs e)
+    {
+        if (ScenePicker.SelectedIndex != GoogleScene)
+            return;
+
+        string key = GoogleKey.Password.Trim();
+        if (key.Length == 0)
+        {
+            SetGoogleError("Enter a Google Maps API key.");
+            return;
+        }
+
+        try
+        {
+            new PasswordVault().Add(new PasswordCredential(GoogleResource, GoogleAccount, key));
+            SetGoogleError(null);
+        }
+        catch (Exception)
+        {
+            SetGoogleError("Could not save the key. Re-enter it next time.");
+        }
+
+        ApplyGoogleKey(key);
+    }
+
+    private void ApplyGoogleKey(string key)
+    {
+        _layer.Source = null;
+        GoogleFooter.Visibility = Visibility.Visible;
+        string parameter = "key=" + Uri.EscapeDataString(key);
+        _layer.HttpRequestTransform = request =>
+        {
+            var uri = new UriBuilder(request.RequestUri);
+            uri.Query = uri.Query.Length == 0 ? parameter : uri.Query + "&" + parameter;
+            request.RequestUri = uri.Uri;
+        };
+        _layer.Source = new Uri("https://tile.googleapis.com/v1/3dtiles/root.json");
     }
 
     private void SelectDownload(SavedTileset scene)

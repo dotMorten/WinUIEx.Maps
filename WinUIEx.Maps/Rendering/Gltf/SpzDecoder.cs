@@ -19,7 +19,7 @@ internal static partial class SpzDecoder
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException
             or FormatException or ArgumentOutOfRangeException or IndexOutOfRangeException or EndOfStreamException)
         {
-            throw new InvalidDataException();
+            throw new InvalidDataException("Cannot read the splat tile. Check the glTF fields and that the compressed SPZ data is complete.", ex);
         }
     }
 
@@ -31,17 +31,23 @@ internal static partial class SpzDecoder
         Span<byte> header = stackalloc byte[16];
         gzip.ReadExactly(header);
         int degree = header[12], fraction = header[13], flags = header[14];
-        if (!header[..4].SequenceEqual("NGSP"u8) || BinaryPrimitives.ReadUInt32LittleEndian(header[4..]) != 3 ||
-            BinaryPrimitives.ReadUInt32LittleEndian(header[8..]) != count ||
-            degree > 3 || fraction > 23 || flags > 1 || header[15] != 0)
-            throw new InvalidDataException();
+        if (!header[..4].SequenceEqual("NGSP"u8))
+            throw new InvalidDataException("Missing NGSP signature in the decompressed SPZ header.");
+        uint version = BinaryPrimitives.ReadUInt32LittleEndian(header[4..]);
+        if (version != 3)
+            throw new InvalidDataException($"Unsupported SPZ version {version}. Only version 3 is supported.");
+        uint declaredCount = BinaryPrimitives.ReadUInt32LittleEndian(header[8..]);
+        if (declaredCount != count)
+            throw new InvalidDataException($"SPZ header declares {declaredCount} points but the glTF POSITION accessor declares {count}.");
+        if (degree > 3 || fraction > 23 || flags > 1 || header[15] != 0)
+            throw new InvalidDataException($"Invalid SPZ header: degree {degree} (max 3), fractional bits {fraction} (max 23), flags {flags} (max 1), reserved byte {header[15]} (expected 0).");
 
         // v3 is a single gzip member. Check ISIZE as well as reading to EOF:
         // GZipStream can report EOF even when its trailer was truncated.
         int shBytes = checked(count * degree * (degree + 2) * 3);
         int size = checked(count * 20);
         if (BinaryPrimitives.ReadUInt32LittleEndian(glb.AsSpan(start + length - 4)) != header.Length + size + shBytes)
-            throw new InvalidDataException();
+            throw new InvalidDataException($"SPZ gzip trailer does not match the expected {header.Length + size + shBytes} uncompressed bytes. Check for truncation.");
         byte[] data = new byte[size];
         ReadBlock(data);
         byte[]? harmonics = null;
@@ -51,7 +57,7 @@ internal static partial class SpzDecoder
             ReadBlock(harmonics);
         }
         if (gzip.ReadByte() != -1)
-            throw new InvalidDataException();
+            throw new InvalidDataException("Unexpected trailing SPZ data after the declared points and spherical harmonics.");
 
         SpzPoint[] points = new SpzPoint[count];
         float unit = 1f / (1 << fraction);
@@ -65,7 +71,7 @@ internal static partial class SpzDecoder
             Vector3 axes = new(Axis(data[s]), Axis(data[s + 1]), Axis(data[s + 2]));
             axes *= scale;
             if (!float.IsFinite(position.LengthSquared()) || !float.IsFinite(axes.LengthSquared()))
-                throw new InvalidDataException();
+                throw new InvalidDataException("SPZ point position or scale is not finite after applying the model transform.");
             Quaternion q = UnpackRotation(BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(count * 16 + i * 4)));
             Vector4 color = new(Dc(data[c]), Dc(data[c + 1]), Dc(data[c + 2]), data[9 * count + i] / 255f);
             points[i] = new(position, axes, rotation * q, color);
@@ -104,7 +110,7 @@ internal static partial class SpzDecoder
             bits >>= 10;
         }
         if (sum > 0.755f) // The omitted component is largest, up to quantization error.
-            throw new InvalidDataException();
+            throw new InvalidDataException("Invalid packed SPZ rotation: the omitted quaternion component must be the largest.");
         components[omitted] = MathF.Sqrt(1 - sum);
         return new(components[0], components[1], components[2], components[3]);
     }

@@ -131,6 +131,7 @@ public sealed partial class MapControl : Control
     private Border? _attributionContainer;
     private TextBlock? _attributionText;
     private string _attributionAutomationName = string.Empty;
+    private readonly Dictionary<long, string> _meshAttributions = [];
     private TextBlock? _mapStateText;
     private MapAccessibilitySnapshot? _accessibilitySnapshot;
     private string _accessibilityDescription = string.Empty;
@@ -301,6 +302,18 @@ public sealed partial class MapControl : Control
             OnRendererAccessibilitySnapshotChanged;
         _renderer.OpaqueVectorCanvasChanged += OnOpaqueVectorCanvasChanged;
         _elementDispatcher = DispatcherQueue;
+        _renderer.MeshAttributionChanged += (id, text) => _elementDispatcher.TryEnqueue(() =>
+        {
+            if (_runtimeResourcesReleased)
+                return;
+            if (text.Length == 0)
+                _meshAttributions.Remove(id);
+            else if (_trackedMapLayers.Any(layer => layer is Ogc3DTilesLayer tileset && tileset.RuntimeId == id))
+                _meshAttributions[id] = text;
+            else
+                return;
+            UpdateAttribution();
+        });
         _iconService = new MapIconService(_renderer, _elementDispatcher);
         _rasterTileManager = new RasterTileManager(_renderer);
         _rasterTileManager.AttributionChanged += OnAttributionChanged;
@@ -717,6 +730,7 @@ public sealed partial class MapControl : Control
         }
 
         _runtimeResourcesReleased = true;
+        _meshAttributions.Clear();
         _azureRefreshTimer?.Stop();
         _iconService.SetRuntimeResourcesAvailable(false);
         _backgroundColorSubscription.Detach();
@@ -941,6 +955,8 @@ public sealed partial class MapControl : Control
             if (_trackedMapLayers.Remove(layer))
             {
                 layer.Changed -= OnLayerChanged;
+                if (layer is Ogc3DTilesLayer tileset)
+                    _meshAttributions.Remove(tileset.RuntimeId);
             }
             if (layer is not MapElementsLayer elementsLayer ||
                 !_trackedLayers.Remove(elementsLayer))
@@ -1057,7 +1073,10 @@ public sealed partial class MapControl : Control
             {
                 renderPlan.Add(new LayerRenderSnapshot(LayerRenderKind.Ogc3DTiles, index,
                     tileset.RuntimeId, layer.IsVisible, layer.Opacity, TimeSpan.Zero, 0, 24, 0, 0)
-                    { TilesetSource = tileset.Source });
+                    {
+                        TilesetSource = tileset.Source,
+                        TilesetOptions = new(tileset.HttpRequestTransform),
+                    });
             }
             else if (layer is TileLayerBase custom)
             {
@@ -1848,6 +1867,8 @@ public sealed partial class MapControl : Control
 
         string text = layer is AzureTileLayer azure
             ? GetAzureAttribution(azure) : layer.Attribution.Trim();
+        if (layer is Ogc3DTilesLayer tileset && _meshAttributions.TryGetValue(tileset.RuntimeId, out string? copyright))
+            text = text.Length == 0 ? copyright : $"{text} {copyright}";
         if (string.IsNullOrWhiteSpace(text))
             return;
         if (hasAttribution)

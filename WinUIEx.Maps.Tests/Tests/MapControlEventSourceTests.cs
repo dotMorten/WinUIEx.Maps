@@ -20,6 +20,24 @@ public sealed class MapControlEventSourceTests
         MapControlEventSource.Log.Ogc3DTileIssue(2);
         MapControlEventSource.Log.Ogc3DTileFrame(3, 100, 8192, 1.5);
         MapControlEventSource.Log.Ogc3DOrbitFrame(75, true);
+        MapControlEventSource.Log.Ogc3DMeshFrame(2, 90, 4096, 2.5);
+        MapControlEventSource.Log.Ogc3DRequestFailed(5, 404, true);
+        MapControlEventSource.Log.Ogc3DCacheLimit(3, 12345678901L);
+        MapControlEventSource.Log.Ogc3DMeshFallback(2, 45);
+        MapControlEventSource.Log.Ogc3DMeshPick(350, 1);
+        MapControlEventSource.Log.Ogc3DSplatPick(12, 1);
+        MapControlEventSource.Log.Ogc3DMeshPanCommit(7, 3);
+        MapControlEventSource.Log.Ogc3DCacheTrim(4, 512L << 20);
+        MapControlEventSource.Log.Ogc3DMeshBuffer(8, 6);
+        Assert.AreSequenceEqual<object?>(new object?[] { 8, 6 }, listener.Single(117).Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { 4L, 512L << 20 }, listener.Single(116).Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { 7, 3 }, listener.Single(115).Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { 12, 1 }, listener.Single(114).Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { 350, 1 }, listener.Single(113).Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { 2, 45 }, listener.Single(112).Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { 3, 12345678901L }, listener.Single(111).Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { 5, 404, true }, listener.Single(110).Payload);
+        Assert.AreSequenceEqual<object?>(new object?[] { 2, 90, 4096L, 2.5 }, listener.Single(109).Payload);
         Assert.AreSequenceEqual<object?>(new object?[] { 2 }, listener.Single(106).Payload);
         Assert.AreSequenceEqual<object?>(new object?[] { 3, 100, 8192L, 1.5 }, listener.Single(107).Payload);
         Assert.AreSequenceEqual<object?>(new object?[] { 75, true }, listener.Single(108).Payload);
@@ -890,7 +908,7 @@ public sealed class MapControlEventSourceTests
             .ToArray();
 
         Assert.AreSequenceEqual(
-            Enumerable.Range(1, 108),
+            Enumerable.Range(1, 117),
             events.Select(attribute => attribute.EventId).Order());
         Assert.AreEqual(events.Length, events.Select(attribute => attribute.EventId).Distinct().Count());
     }

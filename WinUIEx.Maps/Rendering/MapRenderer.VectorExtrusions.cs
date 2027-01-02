@@ -408,10 +408,19 @@ internal sealed partial class MapRenderer
             SetRenderTarget(context, RenderTargetPointer);
             SetPixelShader(context, _iconPixelShaderPointer, IntPtr.Zero, _samplerPointer, _constantBufferPointer);
         }
+        CompositeDepthSurface(context, resources, (float)(paint.Opacity * layer.Opacity));
+        if (MapControlEventSource.Log.IsEnabled(System.Diagnostics.Tracing.EventLevel.Verbose,
+            MapControlEventSource.Keywords.VectorTiles | MapControlEventSource.Keywords.Device))
+            MapControlEventSource.Log.VectorExtrusionRenderBatch(
+                triangles, draws + 1, frame.Failures, ExtrusionMeshBytesForTest, resources.ByteSize);
+    }
+
+    private unsafe void CompositeDepthSurface(IntPtr context, ExtrusionResources resources, float opacity)
+    {
         if (resources.MultisampleColor != IntPtr.Zero)
             ResolveColorTarget(context, resources.Color, resources.MultisampleColor);
         TileConstants composite = CreateQuadConstants(0, 0, _viewportWidth, _viewportHeight,
-            (float)(paint.Opacity * layer.Opacity)) with { TextureTransform = new(1, 1, 0, 0) };
+            opacity) with { TextureTransform = new(1, 1, 0, 0) };
         UpdateSubresource(context, _constantBufferPointer, &composite);
         SetBlendState(context, _premultipliedBlendStatePointer);
         SetInputLayout(context, _inputLayoutPointer);
@@ -420,10 +429,6 @@ internal sealed partial class MapRenderer
         SetPixelShader(context, _iconPixelShaderPointer, resources.View, _samplerPointer, _constantBufferPointer);
         DrawIndexed(context);
         SetPixelShader(context, _iconPixelShaderPointer, IntPtr.Zero, _samplerPointer, _constantBufferPointer);
-        if (MapControlEventSource.Log.IsEnabled(System.Diagnostics.Tracing.EventLevel.Verbose,
-            MapControlEventSource.Keywords.VectorTiles | MapControlEventSource.Keywords.Device))
-            MapControlEventSource.Log.VectorExtrusionRenderBatch(
-                triangles, draws + 1, frame.Failures, ExtrusionMeshBytesForTest, resources.ByteSize);
     }
 
     private void TrimExtrusions()

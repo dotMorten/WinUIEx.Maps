@@ -82,7 +82,7 @@
                 </NavigationViewItem>
                 <NavigationViewItem
                     AutomationProperties.AutomationId="Ogc3DTilesNavigationItem"
-                    Content="3D Tiles (Gaussian Splats)"
+                    Content="3D Tiles"
                     Tag="3d-tiles">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="World" />

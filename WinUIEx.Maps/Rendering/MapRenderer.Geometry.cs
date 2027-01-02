@@ -736,7 +736,7 @@ internal sealed partial class MapRenderer
             long bytes = checked((long)capacity * stride);
             void* allocation = NativeMemory.Realloc(_buffer, checked((nuint)bytes));
             if (allocation is null)
-                throw new OutOfMemoryException();
+                throw new OutOfMemoryException($"Could not allocate {bytes} bytes for the map geometry buffer.");
             Interlocked.Add(ref NativeGeometryBuffer.AllocatedBytes, bytes);
             Interlocked.Add(ref NativeGeometryBuffer.ReleasedBytes, ByteSize);
             _buffer = allocation;

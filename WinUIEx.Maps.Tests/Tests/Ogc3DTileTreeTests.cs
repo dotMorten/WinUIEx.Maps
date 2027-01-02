@@ -9,6 +9,29 @@ namespace WinUIEx.Maps.Tests;
 [TestClass]
 public sealed class Ogc3DTileTreeTests
 {
+    [TestMethod]
+    public void UnsupportedVersionReportsObservedAndSupportedVersions()
+    {
+        byte[] json = Encoding.UTF8.GetBytes(Manifest.Replace("\"1.1\"", "\"2.4\""));
+        var error = Assert.ThrowsExactly<InvalidDataException>(() =>
+            Ogc3DTileTree.Parse(json, new Uri("https://example.org/tileset.json?key=private"), null));
+        StringAssert.Contains(error.Message, "asset.version");
+        StringAssert.Contains(error.Message, "2.4");
+        StringAssert.Contains(error.Message, "1.0");
+        StringAssert.Contains(error.Message, "1.1");
+        Assert.IsFalse(error.Message.Contains("private"));
+    }
+
+    [TestMethod]
+    public void InvalidVersionDoesNotEchoArbitraryPayloads()
+    {
+        byte[] json = Encoding.UTF8.GetBytes(Manifest.Replace("\"1.1\"", "\"https://example.org/?key=private\""));
+        var error = Assert.ThrowsExactly<InvalidDataException>(() =>
+            Ogc3DTileTree.Parse(json, new Uri("https://example.org/tileset.json"), null));
+        StringAssert.Contains(error.Message, "asset.version");
+        Assert.IsFalse(error.Message.Contains("private"));
+    }
+
     private const string Manifest = """
         {
           "asset":{"version":"1.1"},

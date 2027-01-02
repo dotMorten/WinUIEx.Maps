@@ -3,10 +3,10 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Net;
-using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Windows.Web.Http;
+using Windows.Web.Http.Filters;
 
 namespace MapSample.Samples.Maps;
 
@@ -14,10 +14,10 @@ namespace MapSample.Samples.Maps;
 internal sealed class SavedTileset
 {
     private static readonly SemaphoreSlim CacheLock = new(1);
-    private static readonly HttpClient Client = new(new HttpClientHandler
+    private static readonly HttpClient Client = new(new HttpBaseProtocolFilter
     {
-        AutomaticDecompression = DecompressionMethods.All,
-        UseCookies = false,
+        AutomaticDecompression = true,
+        CookieUsageBehavior = HttpCookieUsageBehavior.NoCookies,
     });
     private readonly record struct Resource(Uri Source, string File, int Size);
     private readonly Resource[] _resources;
@@ -81,7 +81,8 @@ internal sealed class SavedTileset
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromMinutes(5));
-        using var input = await Client.GetStreamAsync(resource.Source, deadline.Token);
+        using var stream = await Client.GetInputStreamAsync(resource.Source).AsTask(deadline.Token);
+        using var input = stream.AsStreamForRead();
         using var output = File.Create(temp);
         byte[] buffer = new byte[65536];
         int count;

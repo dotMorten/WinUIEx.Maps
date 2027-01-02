@@ -13,6 +13,15 @@ internal readonly record struct TileVector(double X, double Y, double Z)
     internal double Dot(TileVector b) => X * b.X + Y * b.Y + Z * b.Z;
     internal double Length => Math.Sqrt(Dot(this));
 
+    internal static TileVector FromGeodetic(double latitude, double longitude, double height)
+    {
+        const double e2 = 0.0066943799901413165;
+        var (sin, cos) = Math.SinCos(latitude * Math.PI / 180);
+        var (sinLon, cosLon) = Math.SinCos(longitude * Math.PI / 180);
+        double n = 6378137 / Math.Sqrt(1 - e2 * sin * sin);
+        return new((n + height) * cos * cosLon, (n + height) * cos * sinLon, (n * (1 - e2) + height) * sin);
+    }
+
     internal Ogc3DLocation ToGeodetic()
     {
         const double a = 6378137;
@@ -45,7 +54,7 @@ internal readonly record struct TileTransform(TileVector X, TileVector Y, TileVe
     {
         // 3D Tiles stores the axes and translation in consecutive columns.
         if (matrix[3] != 0 || matrix[7] != 0 || matrix[11] != 0 || matrix[15] != 1)
-            throw new InvalidDataException();
+            throw new InvalidDataException("A 3D Tiles transform must be affine, with final row [0, 0, 0, 1] in column-major storage.");
         return new(
             Direction(new(matrix[0], matrix[1], matrix[2])),
             Direction(new(matrix[4], matrix[5], matrix[6])),
@@ -54,6 +63,15 @@ internal readonly record struct TileTransform(TileVector X, TileVector Y, TileVe
     }
 
     internal double MaximumScale => Math.Max(X.Length, Math.Max(Y.Length, Z.Length));
+
+    internal bool IntersectsSphere(TileVector center, double radius)
+    {
+        TileVector delta = center + Origin * -1;
+        return Within(X) && Within(Y) && Within(Z);
+
+        bool Within(TileVector axis) =>
+            Math.Abs(delta.Dot(axis)) <= axis.Dot(axis) + radius * axis.Length;
+    }
 
     internal TileTransform TransformBox(ReadOnlySpan<double> box) => new(
         Direction(new(box[3], box[4], box[5])),
