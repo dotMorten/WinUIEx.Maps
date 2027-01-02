@@ -13,6 +13,9 @@ public sealed partial class MapControl
 {
     private readonly TouchRotationState _touchRotation = new();
     private readonly TouchPitchState _touchPitch = new();
+    private (Point Position, NavigationAnchor Anchor, double Zoom, double Heading, double Pitch, bool Orbit)? _mouseDrag;
+    private (Point Position, NavigationAnchor Anchor)? _touchSurfaceDrag;
+    private bool _touchSurfacePicked;
 
     private void OnTouchContactPressed(object sender, PointerRoutedEventArgs e)
     {
@@ -20,6 +23,7 @@ public sealed partial class MapControl
         {
             // XAML manipulation tracking does not capture routed pointer events.
             // Own the contact so release outside the map still retires it.
+            _touchSurfacePicked = false;
             _touchPitch.Press(e.Pointer.PointerId, CapturePointer(e.Pointer),
                 e.GetCurrentPoint(this).Position);
         }
@@ -44,6 +48,8 @@ public sealed partial class MapControl
 
     private void OnTouchContactReleased(object sender, PointerRoutedEventArgs e)
     {
+        if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch)
+            _touchSurfacePicked = false;
         _touchPitch.Release(e.Pointer.PointerId);
     }
 
@@ -58,6 +64,8 @@ public sealed partial class MapControl
 
     private void ResetTouchManipulation(bool preserveContactEvidence = false)
     {
+        _touchSurfacePicked = false;
+        _touchSurfaceDrag = null;
         _touchRotation.Reset();
         _touchPitch.Reset(preserveContactEvidence);
     }
@@ -244,6 +252,28 @@ public sealed partial class MapControl
     private void OnMapElementPointerPressed(object sender, PointerRoutedEventArgs e)
     {
         Microsoft.UI.Input.PointerPoint point = e.GetCurrentPoint(this);
+        if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
+        {
+            _mouseDrag = null;
+            if (point.Properties.IsLeftButtonPressed &&
+                !IsControlPressed() && !IsMenuPressed() && !IsWindowsKeyPressed() &&
+                !_runtimeResourcesReleased &&
+                _renderer.TryGetDisplayedCamera(out var center, out double zoom, out double heading, out double pitch))
+            {
+                Point position = e.GetCurrentPoint((UIElement?)_panel ?? this).Position;
+                double width = _panel?.ActualWidth ?? ActualWidth;
+                double height = _panel?.ActualHeight ?? ActualHeight;
+                double x = position.X - width / 2, y = position.Y - height / 2;
+                bool orbit = IsShiftPressed();
+                var hit = _renderer.PickNavigationAnchor(x, y, height);
+                if (orbit || hit.HasValue)
+                {
+                    var anchor = hit ?? new NavigationAnchor(MapCamera.LocationAtOffset(
+                        center.Longitude, center.Latitude, zoom, x, y, heading, pitch, height));
+                    _mouseDrag = (position, anchor, zoom, heading, pitch, orbit);
+                }
+            }
+        }
         if (ShouldFocusFromPointer(point, e.Pointer.PointerDeviceType) &&
             _pointerFocusRequests.Add(e.Pointer.PointerId))
         {
@@ -279,6 +309,8 @@ public sealed partial class MapControl
 
     private void OnMapElementPointerReleased(object sender, PointerRoutedEventArgs e)
     {
+        if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
+            _mouseDrag = null;
         if (_pointerFocusRequests.Remove(e.Pointer.PointerId))
         {
             DispatcherQueue.TryEnqueue(() =>
@@ -513,6 +545,8 @@ public sealed partial class MapControl
         double viewportHeight = _panel?.ActualHeight ?? ActualHeight;
         double horizontalOffset = anchor.X - (viewportWidth / 2);
         double verticalOffset = anchor.Y - (viewportHeight / 2);
+        NavigationAnchor? surfaceAnchor = _runtimeResourcesReleased ? null :
+            _renderer.PickNavigationAnchor(horizontalOffset, verticalOffset, viewportHeight);
         MapCenter target = !_runtimeResourcesReleased && _animationsEnabled
             ? _renderer.SetZoomTarget(
                 targetZoom,
@@ -521,9 +555,9 @@ public sealed partial class MapControl
                 viewportWidth,
                 viewportHeight,
                 Heading,
-                Pitch)
-            : MapCamera.CenterForLocationAtOffset(
-                MapCamera.LocationAtOffset(
+                Pitch,
+                surfaceAnchor)
+            : (surfaceAnchor ?? new NavigationAnchor(MapCamera.LocationAtOffset(
                     position.Longitude,
                     position.Latitude,
                     ZoomLevel,
@@ -531,7 +565,7 @@ public sealed partial class MapControl
                     verticalOffset,
                     Heading,
                     Pitch,
-                    viewportHeight),
+                    viewportHeight))).CenterAt(
                 targetZoom,
                 horizontalOffset,
                 verticalOffset,
@@ -714,6 +748,11 @@ public sealed partial class MapControl
             return;
         }
 
+        SetImmediateCamera(center, zoom, heading, pitch);
+    }
+
+    private void SetImmediateCamera(MapCenter center, double zoom, double heading, double pitch)
+    {
         _suppressCameraUpdate = true;
         try
         {
@@ -769,6 +808,32 @@ public sealed partial class MapControl
     protected override void OnManipulationDelta(ManipulationDeltaRoutedEventArgs e)
     {
         base.OnManipulationDelta(e);
+
+        if (e.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && _mouseDrag is { } drag)
+        {
+            if (e.IsInertial || !IsVirtualKeyPressed(VirtualKey.LeftButton) || _runtimeResourcesReleased)
+            {
+                e.Complete();
+            }
+            else
+            {
+                if (drag.Orbit)
+                {
+                    const double degreesPerDip = 0.25;
+                    drag.Heading = MapCamera.NormalizeHeading(drag.Heading + e.Delta.Translation.X * degreesPerDip);
+                    drag.Pitch = MapCamera.NormalizePitch(drag.Pitch - e.Delta.Translation.Y * degreesPerDip);
+                    _mouseDrag = drag;
+                }
+                Point delta = drag.Orbit ? default : e.Cumulative.Translation;
+                double width = _panel?.ActualWidth ?? ActualWidth;
+                double height = _panel?.ActualHeight ?? ActualHeight;
+                MapCenter center = drag.Anchor.CenterAt(drag.Zoom, drag.Position.X + delta.X - width / 2,
+                    drag.Position.Y + delta.Y - height / 2, drag.Heading, drag.Pitch, height);
+                SetImmediateCamera(center, drag.Zoom, drag.Heading, drag.Pitch);
+            }
+            e.Handled = true;
+            return;
+        }
 
         if (!CanManipulate(e.PointerDeviceType))
         {
@@ -895,7 +960,23 @@ public sealed partial class MapControl
         double targetHeading = MapCamera.NormalizeHeading(
             currentHeading +
             _touchRotation.GetRotationDelta(-e.Cumulative.Rotation));
-        if (targetZoom != currentZoom || targetHeading != currentHeading)
+        if (!_touchSurfacePicked && !e.IsInertial && !_runtimeResourcesReleased)
+        {
+            _touchSurfacePicked = true;
+            Point start = new(e.Position.X - translation.X, e.Position.Y - translation.Y);
+            double height = _panel?.ActualHeight ?? ActualHeight;
+            var hit = _renderer.PickNavigationAnchor(start.X - (_panel?.ActualWidth ?? ActualWidth) / 2, start.Y - height / 2, height);
+            _touchSurfaceDrag = hit.HasValue ? (start, hit.Value) : null;
+        }
+        if (_touchSurfaceDrag is { } drag)
+        {
+            Point next = new(drag.Position.X + translation.X, drag.Position.Y + translation.Y);
+            _touchSurfaceDrag = (next, drag.Anchor);
+            double height = _panel?.ActualHeight ?? ActualHeight;
+            target = drag.Anchor.CenterAt(targetZoom, next.X - (_panel?.ActualWidth ?? ActualWidth) / 2,
+                next.Y - height / 2, targetHeading, Pitch, height);
+        }
+        else if (targetZoom != currentZoom || targetHeading != currentHeading)
         {
             double viewportWidth = _panel?.ActualWidth ?? ActualWidth;
             double viewportHeight = _panel?.ActualHeight ?? ActualHeight;

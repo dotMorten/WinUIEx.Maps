@@ -9,6 +9,7 @@ internal enum LayerRenderKind
     RasterTiles,
     VectorPoints,
     HybridTiles,
+    Ogc3DTiles,
 }
 
 /// <summary>
@@ -40,6 +41,8 @@ internal readonly record struct LayerRenderSnapshot(
     bool RoundRasterSourceZoom = false)
 {
     internal VectorStyleState? StyleState { get; init; }
+    internal Uri? TilesetSource { get; init; }
+    internal TilesetOptions? TilesetOptions { get; init; }
 }
 
 /// <summary>

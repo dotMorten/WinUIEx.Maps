@@ -64,6 +64,11 @@
 
 ## Runtime diagnosis and eventing
 
+- Give exceptions actionable messages rather than relying on the exception type alone.
+  Identify the failing operation or field, what was expected or supported, and the
+  observed value when safe (for example, an unsupported format version and supported
+  versions). Preserve the cause when wrapping errors. Keep secrets, URLs and raw
+  payloads out of messages, and never forward exception messages to ETW.
 - Diagnose runtime rendering, performance, tile, cache, icon, and device issues ETW-first
   with the `WinUIEx-Maps-Rendering` EventSource. Follow
   `.github/skills/mapcontrol-etw-diagnostics/SKILL.md`; do not introduce UI error callbacks

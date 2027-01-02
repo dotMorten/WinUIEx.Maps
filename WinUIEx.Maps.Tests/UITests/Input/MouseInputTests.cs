@@ -227,6 +227,36 @@ public sealed class MouseInputTests : MapControlTestHost
     }
 
     [UITestMethod]
+    public async Task ShiftDrag_RotatesAndPitchesAroundPressedLocation()
+    {
+        var map = await LoadMapControlAsync(MapControlTestUtilities.InitialCenter, MapControlTestUtilities.InitialZoomLevel);
+        await MapControlTestUtilities.SetupMapAsync(map);
+        UiInputInjector input = UiInputInjector.ForElement(Window, map);
+        Point pivot = default;
+        BasicGeoposition anchor = default;
+        map.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
+        {
+            pivot = e.GetCurrentPoint(map).Position;
+            anchor = MapControlTestUtilities.GetDisplayedLocation(map, pivot);
+        }), handledEventsToo: true);
+
+        input.Keyboard.KeyDown(VirtualKey.LeftShift);
+        try
+        {
+            await input.Mouse.DragAsync(input.PointAt(0.3, 0.65), input.PointAt(0.55, 0.45));
+        }
+        finally { input.Keyboard.KeyUp(VirtualKey.LeftShift); }
+
+        await MapControlTestUtilities.WaitForAsync(() => map.Heading is > 0 and < 180 && map.Pitch > 0);
+        Assert.AreEqual(MapControlTestUtilities.InitialZoomLevel, map.ZoomLevel);
+        await MapControlTestUtilities.WaitForAsync(() =>
+            map.TryGetDisplayedCamera(out _, out _, out double heading, out double pitch) &&
+            Math.Abs(heading - map.Heading) < 0.001 && Math.Abs(pitch - map.Pitch) < 0.001);
+        MapControlTestUtilities.AssertCoordinatesEqual(anchor,
+            MapControlTestUtilities.GetDisplayedLocation(map, pivot), map.ZoomLevel);
+    }
+
+    [UITestMethod]
     [DataRow(100, 0)]
     [DataRow(-100, 0)]
     [DataRow(0, 100)]

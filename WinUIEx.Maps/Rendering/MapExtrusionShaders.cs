@@ -16,6 +16,41 @@ cbuffer ExtrusionConstants : register(b0)
 };
 """;
 
+    private const string MeshVaryings = """
+struct MeshPixelInput
+{
+    float4 Position : SV_POSITION;
+    float2 Texture : TEXCOORD;
+};
+""";
+
+    internal const string MeshVertex = Constants + MeshVaryings + """
+MeshPixelInput main(float3 offset : POSITION, float2 uv : TEXCOORD)
+{
+    float3 position = offset * Origin.z + Origin.xyw;
+    // Preserve depth ordering where globe skirts overlap the flattened surface.
+    float depthBias = (1 - Viewport.w) * clamp(position.z, -0.9, 0.9);
+    position.z *= Viewport.w;
+    float x = position.x * Rotation.x + position.y * Rotation.y;
+    float y = -position.x * Rotation.y + position.y * Rotation.x;
+    float w = Viewport.z - y * Rotation.w - position.z * Rotation.z;
+    MeshPixelInput output;
+    output.Texture = uv;
+    output.Position = float4(x * Viewport.z * Viewport.x,
+        (y * Rotation.z - position.z * Rotation.w) * Viewport.z * Viewport.y, w - 1 - depthBias, w);
+    return output;
+}
+""";
+
+    internal const string MeshPixel = MeshVaryings + """
+Texture2D Image : register(t0);
+SamplerState ImageSampler : register(s0);
+float4 main(MeshPixelInput input) : SV_TARGET
+{
+    return float4(Image.Sample(ImageSampler, input.Texture).rgb, 1);
+}
+""";
+
     internal const string Vertex = Constants + """
 struct VertexInput
 {

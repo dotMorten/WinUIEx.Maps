@@ -126,6 +126,13 @@ internal sealed partial class MapRenderer : DirectXRenderer
     /// </remarks>
     protected override void ReleaseRendererResources()
     {
+        ReleaseSplatResources();
+        // This path also runs from the finalizer, after the XAML owner may
+        // have been collected. Device cleanup is not a layer change.
+        foreach (long id in _meshFrames.Keys.ToArray())
+            RemoveMeshes(id, notifyAttribution: false);
+        _splatFrames.Clear();
+        UpdatePickFrames();
         ReleaseExtrusions();
         ReleaseLineComposite();
         MapControlEventSource.Log.DeviceResourcesReleased(

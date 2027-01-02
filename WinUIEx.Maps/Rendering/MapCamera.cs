@@ -854,6 +854,28 @@ internal readonly record struct MapViewportProjectiveTransform(
 /// </summary>
 internal readonly record struct MapCenter(double Longitude, double Latitude);
 
+// Elevation above the local plane, in normalized Mercator world units.
+internal readonly record struct NavigationAnchor(MapCenter Location, double Elevation = 0, bool FadeRelief = true)
+{
+    internal static double Relief(double zoom) => Math.Clamp((zoom - 5) / 3, 0, 1);
+
+    internal MapCenter CenterAt(double zoom, double x, double y, double heading, double pitch, double height)
+    {
+        if (Elevation == 0)
+            return MapCamera.CenterForLocationAtOffset(Location, zoom, x, y, heading, pitch, height);
+
+        double world = MapCamera.TileSize * Math.Pow(2, zoom);
+        double distance = MapCamera.GetPerspectiveDistance(height);
+        var (sin, cos) = Math.SinCos(pitch * Math.PI / 180);
+        // Intersect the pointer ray with the horizontal plane through the hit.
+        double t = (distance * cos - Elevation * world * (FadeRelief ? Relief(zoom) : 1)) / (distance * cos + y * sin);
+        MapCamera.RotateViewportOffset(x * t, distance * sin + (y * cos - distance * sin) * t,
+            -heading, out double dx, out double dy);
+        return new(MapCamera.WorldXToLongitude(MapCamera.LongitudeToWorldX(Location.Longitude) - dx / world),
+            MapCamera.WorldYToLatitude(MapCamera.LatitudeToWorldY(Location.Latitude) - dy / world));
+    }
+}
+
 /// <summary>
 /// Represents a projected point in viewport pixel coordinates.
 /// </summary>

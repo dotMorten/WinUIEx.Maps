@@ -22,13 +22,13 @@ internal sealed partial class MapRenderer
         internal int Samples;
         internal long ByteSize;
 
-        internal ExtrusionResources(IntPtr device)
+        internal ExtrusionResources(IntPtr device, bool texturedMesh = false)
         {
             IntPtr vertex = IntPtr.Zero, pixel = IntPtr.Zero;
             try
             {
-                vertex = CompileShader(MapExtrusionShaders.Vertex, "main", "vs_4_0");
-                pixel = CompileShader(MapExtrusionShaders.Pixel, "main", "ps_4_0");
+                vertex = CompileShader(texturedMesh ? MapExtrusionShaders.MeshVertex : MapExtrusionShaders.Vertex, "main", "vs_4_0");
+                pixel = CompileShader(texturedMesh ? MapExtrusionShaders.MeshPixel : MapExtrusionShaders.Pixel, "main", "ps_4_0");
                 VertexShader = CreateShader(device, (void*)GetBlobBufferPointer(vertex), GetBlobBufferSize(vertex), 12,
                     "Failed to create the extrusion vertex shader.");
                 PixelShader = CreateShader(device, (void*)GetBlobBufferPointer(pixel), GetBlobBufferSize(pixel), 15,
@@ -45,7 +45,11 @@ internal sealed partial class MapRenderer
                         Format = DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT, InputSlot = 1 };
                     elements[3] = new() { SemanticName = (Windows.Win32.Foundation.PCSTR)(text + 22),
                         Format = DXGI_FORMAT.DXGI_FORMAT_R32G32_FLOAT, InputSlot = 1, AlignedByteOffset = 16 };
-                    Layout = CreateInputLayout(device, elements, 4, (void*)GetBlobBufferPointer(vertex), GetBlobBufferSize(vertex));
+                    if (texturedMesh)
+                        elements[1] = new() { SemanticName = elements[3].SemanticName,
+                            Format = DXGI_FORMAT.DXGI_FORMAT_R32G32_FLOAT, AlignedByteOffset = 12 };
+                    Layout = CreateInputLayout(device, elements, texturedMesh ? 2u : 4u,
+                        (void*)GetBlobBufferPointer(vertex), GetBlobBufferSize(vertex));
                 }
                 D3D11_BUFFER_DESC buffer = new()
                 {
